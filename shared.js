@@ -118,12 +118,50 @@ const Arcade = (() => {
     const app = document.getElementById('app'); app.insertBefore(bar, app.firstChild);
     return bar;
   }
+  /* ---------------- difficulty levels ----------------
+     Games pass { key, levels: ['easy text', 'medium text', 'hard text'] } to start()/levelButton().
+     The last choice is remembered per game, so each child can just tap their own animal. */
+  const LEVELS = [
+    { e: '🐣', n: 'Makkelijk', c: 'easy' },
+    { e: '🐰', n: 'Gemiddeld', c: 'mid' },
+    { e: '🦁', n: 'Moeilijk', c: 'hard' },
+  ];
+  const painters = [];
+  function getLevel(key) { const v = ls.get('ar-lvl-' + key); return v == null ? null : Math.max(0, Math.min(2, +v || 0)); }
+  function levelButtons(o, onPick) {
+    const last = getLevel(o.key), box = document.createElement('div'); box.className = 'lvls';
+    LEVELS.forEach((L, i) => {
+      const b = document.createElement('button'); b.className = `lvl ${L.c}${i === last ? ' last' : ''}`;
+      b.innerHTML = `<i>${L.e}</i><span><b>${L.n}</b>${o.levels && o.levels[i] ? `<small>${o.levels[i]}</small>` : ''}</span>`;
+      b.addEventListener('click', () => { wake(); play('tap'); ls.set('ar-lvl-' + o.key, i); painters.forEach((p) => p()); onPick(i); });
+      box.appendChild(b);
+    });
+    return box;
+  }
+  function pickLevel(o, cb) {
+    const el = document.createElement('div'); el.className = 'overlay soft';
+    el.innerHTML = '<button class="ib homebtn" aria-label="Terug">✖</button><div><h1>Kies je niveau</h1><p></p></div>';
+    el.querySelector('p').replaceWith(levelButtons(o, (i) => { el.remove(); cb(i); }));
+    el.querySelector('.homebtn').addEventListener('click', () => { play('tap'); el.remove(); });
+    document.body.appendChild(el);
+  }
+  // header button showing the current level; tap it to switch level mid-game
+  function levelButton(bar, o, cb) {
+    const b = document.createElement('button'); b.className = 'ib'; b.setAttribute('aria-label', 'Niveau');
+    const paint = () => { const l = getLevel(o.key); b.textContent = LEVELS[l == null ? 0 : l].e; };
+    painters.push(paint); paint();
+    b.addEventListener('click', () => { play('tap'); pickLevel(o, cb); });
+    bar.insertBefore(b, bar.querySelector('[data-ar=mute]'));
+    return b;
+  }
+
   function start(o, cb) {
     const el = document.createElement('div'); el.className = 'overlay';
-    el.innerHTML = `<button class="ib homebtn" aria-label="Naar het menu">🏠</button><div><div class="big">${o.emoji}</div><h1>${o.title}</h1><p>${o.hint || ''}</p><button class="btn" id="arGo">${o.button || 'Laten we spelen!'}</button></div>`;
+    el.innerHTML = `<button class="ib homebtn" aria-label="Naar het menu">🏠</button><div><div class="big">${o.emoji}</div><h1>${o.title}</h1><p>${o.hint || ''}</p>${o.levels ? '' : `<button class="btn" id="arGo">${o.button || 'Laten we spelen!'}</button>`}</div>`;
     document.body.appendChild(el);
     el.querySelector('.homebtn').addEventListener('click', () => { location.href = ROOT + 'index.html'; });
-    el.querySelector('#arGo').addEventListener('click', () => { wake(); el.remove(); if (cb) cb(); });
+    if (o.levels) el.querySelector('p').after(levelButtons(o, (i) => { el.remove(); if (cb) cb(i); }));
+    else el.querySelector('#arGo').addEventListener('click', () => { wake(); el.remove(); if (cb) cb(); });
   }
   function burst(x, y, list = ['⭐', '✨', '🎵', '💖', '🌈'], n = 6) {
     if (document.querySelectorAll('.fxp').length > 50) return;
@@ -149,5 +187,5 @@ const Arcade = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume(); });
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register(ROOT + 'sw.js').catch(() => {}));
 
-  return { ls, ROOT, wake, now, hz, osc, noise, voc, play, header, bindMute, start, burst, confetti, say, rand, shuffle, get muted() { return muted; } };
+  return { ls, ROOT, wake, now, hz, osc, noise, voc, play, header, bindMute, start, getLevel, pickLevel, levelButton, burst, confetti, say, rand, shuffle, get muted() { return muted; } };
 })();

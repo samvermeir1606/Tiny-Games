@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Verstoppertje</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { margin: 0 10px 12px; }
+  #scene { position: absolute; inset: 0; border-radius: 24px; overflow: hidden; box-shadow: inset 0 0 0 4px rgba(255,255,255,.25); transition: background .4s; }
+  #ask { position: absolute; top: 8px; left: 0; right: 0; display: flex; justify-content: center; z-index: 10; pointer-events: none; }
+  #ask .pill {
+    pointer-events: auto; display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.92); color: #4a2a7a;
+    font-weight: 900; font-size: 20px; border-radius: 26px; padding: 5px 6px 5px 16px; box-shadow: 0 4px 0 rgba(0,0,0,.2);
+  }
+  #ask .t { position: relative; font-size: 30px; line-height: 1; }
+  #ask .t.got::after { content: '✅'; position: absolute; right: -6px; bottom: -4px; font-size: 16px; }
+  #say { width: 42px; height: 42px; border-radius: 50%; background: #ffd23f; font-size: 20px; box-shadow: 0 3px 0 #c9971a; }
+  .deco { position: absolute; transform: translate(-50%, -50%); pointer-events: none; line-height: 1; z-index: 0; }
+  .spot { position: absolute; transform: translate(-50%, -50%); width: var(--s); height: var(--s); z-index: 1; }
+  .prop {
+    position: absolute; inset: 0; padding: 0; background: none; font-size: calc(var(--s) * .86); line-height: 1;
+    display: grid; place-items: center; z-index: 2; transition: transform .35s cubic-bezier(.3, 1.6, .6, 1);
+    filter: drop-shadow(0 4px 2px rgba(0,0,0,.25));
+  }
+  .ani {
+    position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--s) * .52); line-height: 1; z-index: 1;
+    opacity: 0; transform: scale(.4); transition: transform .45s cubic-bezier(.3, 1.6, .6, 1), opacity .2s; pointer-events: none;
+  }
+  .spot.peek .ani { opacity: 1; transform: translate(40%, -26%) rotate(18deg) scale(.8); }
+  .spot.found { z-index: 3; }
+  .spot.found .ani { opacity: 1; z-index: 3; transform: translateY(-58%) scale(1.3); animation: hop .6s .35s 2; }
+  .spot.found .prop { transform: translate(14%, 12%) rotate(10deg) scale(.9); }
+  @keyframes hop { 50% { translate: 0 -12%; } }
+  .spot.look .prop { animation: look .6s; }
+  .spot.look.empty .ani { opacity: 1; transform: translateY(-30%) scale(.55); }
+  @keyframes look { 40% { transform: translateY(-34%) rotate(-10deg); } }
+  .spot.hint .prop { animation: wig .7s; }
+  @keyframes wig { 20% { transform: rotate(-10deg); } 40% { transform: rotate(9deg); } 60% { transform: rotate(-6deg); } 80% { transform: rotate(4deg); } }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="scene"></div>
+  <div id="ask"><div class="pill"><span id="askTxt">Waar is</span><span id="targets"></span><button id="say" aria-label="Zeg het nog eens">🔊</button></div></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade;
+  const bar = A.header('Verstoppertje');
+  const stage = document.getElementById('stage'), scene = document.getElementById('scene'), targetsEl = document.getElementById('targets'), askTxt = document.getElementById('askTxt');
+  const SCENES = [
+    { bg: 'linear-gradient(180deg,#8fd3ff 0 32%,#7bd35f 32% 100%)', props: ['🌳', '🌲', '🌷', '🌻', '🪨', '🌿', '🍄', '🪴', '🌾', '🏡', '🪵', '🌹'], deco: ['🌼', '🦋', '🌸', '🍀', '☁️'] },
+    { bg: 'linear-gradient(180deg,#ffd9a8 0 55%,#c98b5a 55% 100%)', props: ['🛏️', '🧸', '📦', '🪑', '🛋️', '🧺', '🎁', '🪴', '🪣', '🎒', '🥁', '🗑️'], deco: ['🧦', '🧩', '⭐', '🖍️', '🎈'] },
+    { bg: 'linear-gradient(180deg,#2f6f4f 0 28%,#3f8f45 28% 100%)', props: ['🌲', '🌳', '🍄', '🪨', '🪵', '🌿', '🍁', '🌾', '⛺', '🪺'], deco: ['🍂', '🍃', '🌼', '🍄', '🌰'] },
+    { bg: 'linear-gradient(180deg,#7fd8ff 0 26%,#3fb6e8 26% 40%,#ffe39a 40% 100%)', props: ['⛱️', '🪣', '🐚', '🪨', '🌴', '🛟', '🧺', '🏰', '🪸', '🥥'], deco: ['🐚', '⭐', '🌊', '🏐', '🕶️'] },
+    { bg: 'linear-gradient(180deg,#bfe3ff 0 32%,#f4fbff 32% 100%)', props: ['⛄', '🌲', '🛷', '🧊', '🏔️', '🎄', '🎿', '🧣', '🪵', '📦'], deco: ['❄️', '✨', '🧤', '❄️', '⭐'] },
+  ];
+  const ANIMALS = [
+    { e: '🐱', n: 'de poes' }, { e: '🐶', n: 'de hond' }, { e: '🐰', n: 'het konijn' }, { e: '🐥', n: 'het kuikentje' },
+    { e: '🦊', n: 'de vos' }, { e: '🐼', n: 'de panda' }, { e: '🐸', n: 'de kikker' }, { e: '🐭', n: 'de muis' },
+    { e: '🐷', n: 'het varkentje' }, { e: '🐨', n: 'de koala' }, { e: '🦁', n: 'de leeuw' }, { e: '🐵', n: 'het aapje' },
+  ];
+  const SURPRISE = ['🍂', '⭐', '🪶', '🌰', '💎', '🔑', '🧦', '🎈', '🍬', '🪙'];
+  // props = hiding places, hide = animals to find, peek = animal sticks out a bit, hint = ms before the hiding place wiggles, deco = clutter
+  const LEVELS = [
+    { props: 4, hide: 1, peek: true, hint: 5000, deco: 3, fill: 1.0 },
+    { props: 8, hide: 1, peek: false, hint: 9000, deco: 6, fill: 1.3 },
+    { props: 14, hide: 3, peek: false, hint: 15000, deco: 24, fill: 1.35 },
+  ];
+  const LVL = { key: 'hideseek', levels: ['4 plekjes, het dier gluurt', '8 verstopplekjes', 'Zoek 3 dieren!'] };
+  let L = LEVELS[0], sceneIdx = -1, spots = [], decos = [], hidden = [], found = 0, locked = true, hintT, nextT;
+
+  function giggle() { const t = A.now(); [0, 0.11, 0.22].forEach((d, i) => A.osc('triangle', 950 + i * 90, 760 + i * 90, t + d, 0.08, 0.22)); }
+  function phrase() {
+    const left = hidden.filter((h) => !h.found).map((h) => h.a.n);
+    if (left.length === 1) return `Waar is ${left[0]}?`;
+    return `Zoek ${left.slice(0, -1).join(', ')} en ${left[left.length - 1]}!`;
+  }
+  function drawTargets() {
+    askTxt.textContent = hidden.length > 1 ? 'Zoek' : 'Waar is';
+    targetsEl.innerHTML = hidden.map((h) => `<span class="t${h.found ? ' got' : ''}">${h.a.e}</span>`).join(' ');
+  }
+
+  function layout() {
+    const r = stage.getBoundingClientRect(), top = 64, aw = r.width, ah = r.height - top;
+    const need = Math.ceil(spots.length * L.fill);
+    let cols = Math.max(1, Math.round(Math.sqrt(need * aw / ah))), rows = Math.ceil(need / cols);
+    if (cols * rows < spots.length) rows++;
+    const cw = aw / cols, ch = ah / rows, size = Math.min(170, Math.min(cw, ch) * 0.8);
+    const cells = A.shuffle([...Array(cols * rows).keys()]);
+    spots.forEach((s, i) => {
+      const c = cells[i], x = (c % cols + 0.5) * cw + s.jx * (cw - size) / 2, y = top + ((c / cols | 0) + 0.5) * ch + s.jy * (ch - size) / 2;
+      s.el.style.left = x + 'px'; s.el.style.top = y + 'px'; s.el.style.setProperty('--s', size + 'px');
+    });
+    decos.forEach((d) => { d.el.style.left = d.x * aw + 'px'; d.el.style.top = (top * 0.4 + d.y * (r.height - top * 0.4)) + 'px'; d.el.style.fontSize = Math.max(18, size * d.k) + 'px'; });
+  }
+
+  function newRound() {
+    clearTimeout(hintT); clearTimeout(nextT);
+    sceneIdx = (sceneIdx + 1 + (Math.random() * (SCENES.length - 1) | 0)) % SCENES.length;
+    const S = SCENES[sceneIdx];
+    scene.style.background = S.bg; scene.innerHTML = '';
+    let pool = []; while (pool.length < L.props) pool = pool.concat(A.shuffle(S.props));
+    const animals = A.shuffle(ANIMALS).slice(0, L.hide), hideAt = A.shuffle([...Array(L.props).keys()]).slice(0, L.hide);
+    decos = [...Array(L.deco)].map(() => {
+      const el = document.createElement('div'); el.className = 'deco'; el.textContent = A.rand(S.deco); el.style.opacity = 0.55 + Math.random() * 0.35;
+      el.style.rotate = (Math.random() * 40 - 20) + 'deg'; scene.appendChild(el);
+      return { el, x: 0.05 + Math.random() * 0.9, y: Math.random() * 0.95, k: 0.18 + Math.random() * 0.2 };
+    });
+    hidden = []; found = 0;
+    spots = pool.slice(0, L.props).map((p, i) => {
+      const el = document.createElement('div'); el.className = 'spot';
+      const hi = hideAt.indexOf(i), a = hi >= 0 ? animals[hi] : null;
+      el.innerHTML = `<div class="ani">${a ? a.e : A.rand(SURPRISE)}</div><button class="prop" aria-label="Kijk hier">${p}</button>`;
+      if (!a) el.classList.add('empty'); else if (L.peek) el.classList.add('peek');
+      const s = { el, a, jx: Math.random() * 2 - 1, jy: Math.random() * 2 - 1, found: false };
+      if (a) hidden.push(s);
+      el.querySelector('.prop').addEventListener('pointerdown', (e) => { e.preventDefault(); tap(s); });
+      scene.appendChild(el); return s;
+    });
+    layout(); drawTargets(); locked = false;
+    setTimeout(() => A.say(phrase()), 300);
+    armHint();
+  }
+  function armHint() {
+    clearTimeout(hintT);
+    hintT = setTimeout(function hint() {
+      const left = hidden.filter((h) => !h.found); if (!left.length || locked) return;
+      const s = A.rand(left); s.el.classList.remove('hint'); void s.el.offsetWidth; s.el.classList.add('hint'); giggle();
+      hintT = setTimeout(hint, Math.max(3500, L.hint / 2));
+    }, L.hint);
+  }
+  function tap(s) {
+    if (locked) return;
+    if (s.a && !s.found) {
+      s.found = true; found++; s.el.classList.remove('peek', 'hint'); s.el.classList.add('found'); A.play('match');
+      const r = s.el.getBoundingClientRect(); A.burst(r.x + r.width / 2, r.y + r.height / 3, ['⭐', '✨', '💖', '🎉'], 8);
+      drawTargets(); armHint();
+      if (found === hidden.length) {
+        locked = true; clearTimeout(hintT);
+        A.say(hidden.length > 1 ? 'Je hebt ze allemaal gevonden!' : `Gevonden! Daar is ${s.a.n}!`);
+        setTimeout(() => { A.play('win'); A.confetti(); }, 500);
+        nextT = setTimeout(newRound, 3200);
+      } else A.say(`Gevonden! ${phrase()}`);
+    } else if (!s.el.classList.contains('look') && !s.found) {
+      s.el.classList.add('look'); A.play('flip'); setTimeout(giggle, 250);
+      setTimeout(() => s.el.classList.remove('look'), 650);
+    }
+  }
+  document.getElementById('say').addEventListener('click', () => { if (hidden.length) A.say(phrase()); });
+  addEventListener('resize', () => { if (spots.length) layout(); });
+
+  const setDiff = (d) => { L = LEVELS[d]; newRound(); };
+  A.levelButton(bar, LVL, setDiff);
+  A.start({ emoji: '🙈', title: 'Verstoppertje', hint: 'De dieren hebben zich verstopt. Tik overal op om ze te vinden!', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

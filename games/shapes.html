@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Vormen &amp; sorteren</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { overflow: hidden; }
+  #q { text-align: center; font-weight: 800; font-size: 19px; padding: 0 12px 6px; min-height: 30px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+  #say { width: 40px; height: 40px; border-radius: 50%; background: #ffd23f; font-size: 20px; box-shadow: 0 3px 0 #c9971a; flex: 0 0 auto; }
+  #zone { position: absolute; border-radius: 26px; }
+  #zone.wood { background: linear-gradient(160deg, #e3a25d, #c07a3a); box-shadow: inset 0 -8px 0 rgba(0,0,0,.18), 0 6px 0 rgba(0,0,0,.28); }
+  .hole, .item, .bin { position: absolute; left: 0; top: 0; }
+  .hole svg, .item svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .hole svg * { fill: rgba(60,30,10,.62); stroke: rgba(0,0,0,.25); stroke-width: 3; }
+  .item { touch-action: none; transition: transform .25s ease-out; z-index: 10; }
+  .item svg * { stroke: #fff; stroke-width: 5; stroke-linejoin: round; }
+  .item .em { width: 100%; height: 100%; display: grid; place-items: center; line-height: 1; filter: drop-shadow(0 3px 2px rgba(0,0,0,.3)); }
+  .item.drag { transition: none; z-index: 100; filter: drop-shadow(0 10px 6px rgba(0,0,0,.35)); }
+  .item.in { z-index: 5; pointer-events: none; }
+  .item.gone { opacity: 0; transition: transform .35s, opacity .35s; }
+  .item svg { filter: drop-shadow(0 4px 2px rgba(0,0,0,.3)); }
+  .bin { border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 6px;
+    background: var(--bc); border: 5px solid rgba(255,255,255,.9); box-shadow: inset 0 -12px 0 rgba(0,0,0,.18), 0 6px 0 rgba(0,0,0,.28); transition: scale .15s; }
+  .bin b { font-size: clamp(14px, 4vmin, 20px); font-weight: 900; color: #fff; text-shadow: 0 2px 3px rgba(0,0,0,.5); }
+  .bin i { font-style: normal; line-height: 1; }
+  .bin .cnt { position: absolute; top: 6px; left: 0; right: 0; text-align: center; font-size: 18px; letter-spacing: -4px; }
+  .bin.hot { scale: 1.07; }
+  .bin.nope { animation: shake .35s; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="q"><span id="qt"></span><button id="say" aria-label="Zeg het nog eens">🔊</button></div>
+  <div class="stage" id="stage"><div id="zone"></div></div>
+</div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade;
+  const bar = A.header('Vormen', { extra: '<button class="ib" id="skip" aria-label="Volgende">⏭️</button>' });
+  document.getElementById('app').insertBefore(document.getElementById('q'), document.getElementById('stage'));
+  const stage = document.getElementById('stage'), zone = document.getElementById('zone'), qt = document.getElementById('qt');
+  const LVL = { key: 'shapes', levels: ['3 grote vormen, 2 kleuren', '5 vormen, 3 kleuren', '6 lastige vormen, schuin'] };
+
+  /* ---------- shapes (100×100 svg) ---------- */
+  const star = (pts, ro, ri) => Array.from({ length: pts * 2 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / pts, r = i % 2 ? ri : ro; return `${50 + Math.cos(a) * r},${50 + Math.sin(a) * r}`; }).join(' ');
+  const poly = (k, r = 46) => Array.from({ length: k }, (_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / k; return `${50 + Math.cos(a) * r},${50 + Math.sin(a) * r}`; }).join(' ');
+  const SHAPES = {
+    rondje: { svg: '<circle cx="50" cy="50" r="45"/>', c: '#ff4d6d', round: true },
+    vierkant: { svg: '<rect x="8" y="8" width="84" height="84" rx="4"/>', c: '#4d8bff' },
+    driehoek: { svg: '<polygon points="50,5 96,90 4,90"/>', c: '#2fbf4f' },
+    ster: { svg: `<polygon points="${star(5, 48, 20)}"/>`, c: '#ffc61a' },
+    hart: { svg: '<path d="M50 90 C 18 68 4 50 4 32 C 4 16 16 6 29 6 C 39 6 46 12 50 20 C 54 12 61 6 71 6 C 84 6 96 16 96 32 C 96 50 82 68 50 90 Z"/>', c: '#ff5fb0' },
+    ruit: { svg: '<polygon points="50,3 90,50 50,97 10,50"/>', c: '#a24bff' },
+    maan: { svg: '<path d="M62 6 A 45 45 0 1 0 94 70 A 36 36 0 1 1 62 6 Z"/>', c: '#ffd84d' },
+    kruis: { svg: '<polygon points="36,6 64,6 64,36 94,36 94,64 64,64 64,94 36,94 36,64 6,64 6,36 36,36"/>', c: '#ff8a1f' },
+    ovaal: { svg: '<ellipse cx="50" cy="50" rx="47" ry="31"/>', c: '#22c7e8', round: true },
+    rechthoek: { svg: '<rect x="4" y="24" width="92" height="52" rx="4"/>', c: '#5b3df5' },
+    vijfhoek: { svg: `<polygon points="${poly(5)}"/>`, c: '#14a38b' },
+    zeshoek: { svg: `<polygon points="${poly(6)}"/>`, c: '#e62b2b' },
+  };
+  const NAMES = { rondje: 'het rondje', vierkant: 'het vierkant', driehoek: 'de driehoek', ster: 'de ster', hart: 'het hart', ruit: 'de ruit', maan: 'de maan', kruis: 'het kruis', ovaal: 'het ovaal', rechthoek: 'de rechthoek', vijfhoek: 'de vijfhoek', zeshoek: 'de zeshoek' };
+  const EASY_SHAPES = ['rondje', 'vierkant', 'driehoek', 'ster', 'hart'];
+  const MID_SHAPES = [...EASY_SHAPES, 'ruit', 'maan', 'kruis'];
+  // hard: pick look-alike pairs so you really have to look
+  const HARD_PAIRS = [['rondje', 'ovaal'], ['vierkant', 'rechthoek'], ['vijfhoek', 'zeshoek'], ['vierkant', 'ruit'], ['ster', 'kruis'], ['rondje', 'maan']];
+
+  /* ---------- sorting sets ---------- */
+  const COLORS = [
+    { n: 'rood', c: '#ff3b3b', items: ['🍎', '🍓', '🍒', '🍅', '🚒', '🌹'] },
+    { n: 'geel', c: '#ffc400', items: ['🍌', '🍋', '🌽', '🐥', '⭐', '🧀'] },
+    { n: 'groen', c: '#2fbf4f', items: ['🥦', '🥝', '🍐', '🐸', '🥒', '🌲'] },
+    { n: 'blauw', c: '#2d7dff', items: ['🫐', '🐳', '💙', '🧢', '🦋', '🚙'] },
+    { n: 'oranje', c: '#ff8a1f', items: ['🍊', '🥕', '🎃', '🦊', '🏀', '🦁'] },
+    { n: 'paars', c: '#a24bff', items: ['🍇', '🍆', '🔮', '☂️', '💜', '🦄'] },
+  ];
+  const KINDS = [
+    { n: 'dieren', c: '#2fbf4f', icon: '🐾', items: ['🐶', '🐱', '🐸', '🐵', '🐷', '🐔', '🐘', '🐢'] },
+    { n: 'eten', c: '#ff8a1f', icon: '🍽️', items: ['🍎', '🍌', '🍇', '🥕', '🧀', '🍕', '🥐', '🍪'] },
+    { n: 'voertuigen', c: '#2d7dff', icon: '🚦', items: ['🚗', '🚌', '🚲', '🚂', '✈️', '🚀', '🚜', '⛵'] },
+  ];
+
+  let diff = 0, round = 0, kind, items = [], targets = [], left = 0, prompt = '';
+
+  function say(t) { prompt = t; qt.textContent = t; setTimeout(() => A.say(t), 200); }
+  document.getElementById('say').addEventListener('click', () => { A.play('tap'); A.say(prompt); });
+
+  function newRound() {
+    zone.innerHTML = ''; [...stage.querySelectorAll('.item')].forEach((e) => e.remove());
+    items = []; targets = [];
+    const r = round++, sortTurn = r % 2 === 1;
+    if (!sortTurn) setupHoles(); else if (diff === 2 && r % 4 === 3) setupSort(KINDS, 3, 3); else setupSort(COLORS, [2, 3, 4][diff], [2, 2, 2][diff]);
+    left = items.length;
+    items.forEach((it) => (it.el.style.transition = 'none')); // appear in place, don't fly in
+    layout(); stage.offsetWidth; items.forEach((it) => (it.el.style.transition = ''));
+  }
+
+  function setupHoles() {
+    kind = 'holes';
+    let names;
+    if (diff === 0) names = A.shuffle(EASY_SHAPES).slice(0, 3);
+    else if (diff === 1) names = A.shuffle(MID_SHAPES).slice(0, 4 + (Math.random() < 0.5 ? 1 : 0));
+    else {
+      const set = new Set(); A.shuffle(HARD_PAIRS).forEach((p) => { if (set.size < 6) p.forEach((s) => set.size < 6 && set.add(s)); });
+      names = [...set];
+    }
+    names.forEach((n) => {
+      const h = document.createElement('div'); h.className = 'hole'; h.innerHTML = `<svg viewBox="0 0 100 100">${SHAPES[n].svg}</svg>`; zone.appendChild(h);
+      targets.push({ el: h, key: n });
+      const el = document.createElement('div'); el.className = 'item'; el.innerHTML = `<svg viewBox="0 0 100 100" style="fill:${SHAPES[n].c}">${SHAPES[n].svg.replace('/>', ` fill="${SHAPES[n].c}"/>`)}</svg>`;
+      stage.appendChild(el);
+      const rot = diff === 2 && !SHAPES[n].round ? A.rand([-50, -35, 30, 45, 60]) : diff === 1 ? A.rand([0, 0, 15, -15]) : 0;
+      items.push({ el, key: n, rot, done: false });
+    });
+    A.shuffle(targets).forEach((t, i) => (t.i = i)); targets.sort((a, b) => a.i - b.i);
+    items = A.shuffle(items);
+    zone.className = 'wood';
+    say(diff === 0 ? 'Zet elke vorm in het goede gaatje!' : 'Welke vorm past in welk gat?');
+  }
+
+  function setupSort(SETS, nBins, perBin) {
+    kind = SETS === KINDS ? 'kinds' : 'colors';
+    const bins = A.shuffle(SETS).slice(0, nBins);
+    bins.forEach((b) => {
+      const el = document.createElement('div'); el.className = 'bin'; el.style.setProperty('--bc', b.c);
+      el.innerHTML = `<span class="cnt"></span>${b.icon ? `<i>${b.icon}</i>` : ''}<b>${b.n}</b>`; zone.appendChild(el);
+      targets.push({ el, key: b.n, got: 0 });
+      A.shuffle(b.items).slice(0, perBin).forEach((e) => {
+        const it = document.createElement('div'); it.className = 'item'; it.innerHTML = `<div class="em">${e}</div>`; stage.appendChild(it);
+        items.push({ el: it, key: b.n, rot: 0, done: false, emoji: e });
+      });
+    });
+    items = A.shuffle(items);
+    zone.className = '';
+    say(kind === 'kinds' ? 'Dieren, eten en voertuigen: doe alles in de goede bak!' : 'Doe alles in de bak met dezelfde kleur!');
+  }
+
+  /* ---------- layout ---------- */
+  function fitGrid(w, h, n, aspect = 1) { // best cols/rows for n cells of given aspect in w×h
+    let best = { s: 0 };
+    for (let c = 1; c <= n; c++) { const r = Math.ceil(n / c), s = Math.min(w / c / aspect, h / r); if (s > best.s) best = { s, c, r }; }
+    return best;
+  }
+  let Z = { x: 0, y: 0, w: 0, h: 0 };
+  function layout() {
+    const R = stage.getBoundingClientRect(), W = R.width, H = R.height, m = 12, land = W > H;
+    const split = kind === 'holes' ? 0.5 : 0.42;
+    Z = land ? { x: m, y: m, w: W * split - 1.5 * m, h: H - 2 * m } : { x: m, y: m, w: W - 2 * m, h: H * split - 1.5 * m };
+    const T = land ? { x: W * split + m / 2, y: m, w: W * (1 - split) - 1.5 * m, h: H - 2 * m } : { x: m, y: H * split + m / 2, w: W - 2 * m, h: H * (1 - split) - 1.5 * m };
+    Object.assign(zone.style, { left: Z.x + 'px', top: Z.y + 'px', width: Z.w + 'px', height: Z.h + 'px' });
+    // targets in the zone
+    const nt = targets.length, isBin = kind !== 'holes', g = fitGrid(Z.w - 20, Z.h - 20, nt, isBin ? 0.9 : 1);
+    const maxS = isBin ? 220 : [190, 150, 120][diff], ts = Math.min(maxS, g.s * (isBin ? 0.9 : 0.78));
+    targets.forEach((t, i) => {
+      const c = i % g.c, r = (i / g.c) | 0, rowN = Math.min(g.c, nt - r * g.c);
+      const cw = (Z.w - 20) / g.c, ch = (Z.h - 20) / g.r, offX = (g.c - rowN) * cw / 2;
+      const w = isBin ? ts * 0.9 : ts, h = ts;
+      t.x = Z.x + 10 + offX + c * cw + (cw - w) / 2; t.y = Z.y + 10 + r * ch + (ch - h) / 2; t.w = w; t.h = h;
+      Object.assign(t.el.style, { left: t.x - Z.x + 'px', top: t.y - Z.y + 'px', width: w + 'px', height: h + 'px' });
+      if (isBin) t.el.querySelector('i') && (t.el.querySelector('i').style.fontSize = h * 0.32 + 'px');
+    });
+    // loose items in the tray
+    const ni = items.length, gi = fitGrid(T.w, T.h, ni), is = Math.min(isBin ? 110 : ts, gi.s * 0.82);
+    items.forEach((it, i) => {
+      const c = i % gi.c, r = (i / gi.c) | 0, cw = T.w / gi.c, ch = T.h / gi.r;
+      it.s = is; it.hx = T.x + c * cw + (cw - is) / 2; it.hy = T.y + r * ch + (ch - is) / 2;
+      Object.assign(it.el.style, { width: is + 'px', height: is + 'px' });
+      if (it.emoji) it.el.firstChild.style.fontSize = is * 0.78 + 'px';
+      if (it.done && kind === 'holes') { const t = targets.find((x) => x.key === it.key); it.el.style.width = it.el.style.height = t.w + 'px'; place(it, t.x, t.y, 0); }
+      else if (!it.done) place(it, it.hx, it.hy, it.rot);
+    });
+  }
+  function place(it, x, y, rot) { it.x = x; it.y = y; it.el.style.transform = `translate(${x}px,${y}px) rotate(${rot}deg)`; }
+
+  /* ---------- dragging ---------- */
+  stage.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.item'); if (!el) return;
+    const it = items.find((x) => x.el === el); if (!it || it.done) return;
+    el.setPointerCapture(e.pointerId); el.classList.add('drag'); A.play('flip');
+    const off = [e.clientX - it.x, e.clientY - it.y];
+    const mv = (ev) => {
+      place(it, ev.clientX - off[0], ev.clientY - off[1], it.rot);
+      if (kind !== 'holes') targets.forEach((t) => t.el.classList.toggle('hot', overBin(it, t)));
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+      el.classList.remove('drag'); targets.forEach((t) => t.el.classList.remove('hot'));
+      drop(it);
+    };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+  const centre = (it) => [it.x + it.s / 2, it.y + it.s / 2];
+  function overBin(it, t) {
+    const [cx, cy] = centre(it), pad = diff === 0 ? 30 : 10;
+    return cx > t.x - pad && cx < t.x + t.w + pad && cy > t.y - pad && cy < t.y + t.h + pad;
+  }
+  function drop(it) {
+    const [cx, cy] = centre(it);
+    let hit = null;
+    if (kind === 'holes') {
+      const tol = [1.0, 0.55, 0.4][diff]; // easy: dropping anywhere near the hole is fine
+      const dist = (t) => Math.hypot(cx - (t.x + t.w / 2), cy - (t.y + t.h / 2));
+      const right = targets.find((t) => t.key === it.key);
+      if (dist(right) < right.w * tol) hit = right;
+      else hit = targets.find((t) => !t.filled && t !== right && dist(t) < t.w * 0.5) || null; // dropped on a wrong hole
+    } else hit = targets.find((t) => overBin(it, t));
+
+    if (hit && hit.key === it.key) good(it, hit);
+    else {
+      if (hit) { A.play('wrong'); hit.el.classList.add('nope'); setTimeout(() => hit.el.classList.remove('nope'), 400); }
+      place(it, it.hx, it.hy, it.rot); // back to its spot
+    }
+  }
+  function good(it, t) {
+    it.done = true; left--;
+    const sr = stage.getBoundingClientRect();
+    if (kind === 'holes') {
+      t.filled = true; it.el.classList.add('in'); it.el.style.width = it.el.style.height = t.w + 'px'; place(it, t.x, t.y, 0);
+      A.play('place'); A.say(it.key + '!');
+      A.burst(sr.left + t.x + t.w / 2, sr.top + t.y + t.h / 2, ['⭐', '✨'], 5);
+    } else {
+      t.got++; t.el.querySelector('.cnt').textContent = '⭐'.repeat(t.got);
+      it.el.classList.add('in', 'gone'); place(it, t.x + t.w / 2 - it.s / 2, t.y + t.h / 2 - it.s / 2, 0);
+      A.play('ding'); A.say(t.key + '!');
+      A.burst(sr.left + t.x + t.w / 2, sr.top + t.y + t.h / 3, ['⭐', '✨', '💖'], 5);
+    }
+    if (!left) setTimeout(win, 700);
+  }
+  function win() {
+    A.play('win'); A.confetti(); qt.textContent = 'Super goed gedaan! 🎉';
+    setTimeout(newRound, 2200);
+  }
+
+  document.getElementById('skip').addEventListener('click', () => { A.play('tap'); newRound(); });
+  addEventListener('resize', layout);
+  const setDiff = (d) => { diff = d; round = 0; newRound(); };
+  A.levelButton(bar, LVL, setDiff);
+  A.start({ emoji: '🔺', title: 'Vormen & sorteren', hint: 'Sleep de vormen in het goede gat en sorteer op kleur!', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

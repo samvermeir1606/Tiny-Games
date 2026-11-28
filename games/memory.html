@@ -26,9 +26,6 @@
   .card.done .front { background: #c9f7c9; }
   .card.done .in { animation: happy .5s; }
   @keyframes happy { 50% { scale: 1.1; } }
-  .levels { margin: auto; display: grid; gap: 18px; text-align: center; padding: 20px; }
-  .levels h2 { margin: 0 0 4px; font-size: 28px; }
-  .levels .btn { font-size: 22px; padding: 18px 28px; }
   .endcard { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; background: rgba(20,10,50,.78); z-index: 5; }
   .endcard .big { font-size: 64px; }
   .endcard h2 { margin: 0 0 4px; font-size: 32px; }
@@ -41,23 +38,16 @@
 <script>
 (() => {
   const A = Arcade, stage = document.getElementById('stage');
-  A.header('Memory');
+  const bar = A.header('Memory');
   const EMOJI = ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🦄', '🐙', '🦋', '🐢', '🐠'];
-  const LEVELS = [{ n: 'Makkelijk', cols: 2, pairs: 4, e: '🐣' }, { n: 'Gemiddeld', cols: 3, pairs: 6, e: '🐥' }, { n: 'Moeilijk', cols: 4, pairs: 8, e: '🦉' }];
-
-  function levels() {
-    stage.innerHTML = '<div class="levels"><h2>Kies een niveau</h2></div>';
-    const box = stage.firstChild;
-    LEVELS.forEach((L) => {
-      const b = document.createElement('button'); b.className = 'btn'; b.textContent = `${L.e} ${L.n}`;
-      b.addEventListener('click', () => { A.play('tap'); game(L); }); box.appendChild(b);
-    });
-  }
+  const LEVELS = [{ cols: 2, pairs: 4 }, { cols: 3, pairs: 6 }, { cols: 4, pairs: 10 }];
+  const LVL = { key: 'memory', levels: ['4 paartjes', '6 paartjes', '10 paartjes'] };
+  const pick = (d) => game(LEVELS[d]);
 
   function game(L) {
     stage.innerHTML = '<div class="status" id="st">Beurten: 0</div><div class="board" id="board"></div>';
     const board = document.getElementById('board'), st = document.getElementById('st');
-    board.style.setProperty('--c', L.cols);
+    board.style.setProperty('--c', innerWidth > innerHeight ? Math.ceil(L.pairs * 2 / L.cols) : L.cols); // wide screen: turn the grid sideways
     const deck = A.shuffle([...A.shuffle(EMOJI).slice(0, L.pairs)].flatMap((e) => [e, e]));
     deck.forEach((e) => board.insertAdjacentHTML('beforeend', `<div class="card" data-e="${e}"><div class="in"><div class="face back">❓</div><div class="face front">${e}</div></div></div>`));
     let first = null, lock = false, moves = 0, found = 0;
@@ -90,10 +80,11 @@
     el.innerHTML = `<div><div class="big">${'⭐'.repeat(stars)}</div><h2>Gelukt!</h2><p>${moves} beurten</p><div class="row" style="display:flex;gap:12px;justify-content:center"><button class="btn" id="again">Nog een keer</button><button class="btn alt" id="lv">Niveaus</button></div></div>`;
     stage.appendChild(el);
     el.querySelector('#again').addEventListener('click', () => game(L));
-    el.querySelector('#lv').addEventListener('click', levels);
+    el.querySelector('#lv').addEventListener('click', () => A.pickLevel(LVL, pick));
   }
 
-  A.start({ emoji: '🃏', title: 'Memory', hint: 'Draai twee kaartjes om. Zoek de paartjes!' }, levels);
+  A.levelButton(bar, LVL, pick);
+  A.start({ emoji: '🃏', title: 'Memory', hint: 'Draai twee kaartjes om. Zoek de paartjes!', ...LVL }, pick);
 })();
 </script>
 </body>

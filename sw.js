@@ -1,9 +1,11 @@
 // Network-first so updates show up; falls back to the cache so everything works offline.
-const V = 'tiny-arcade-v1';
+const V = 'tiny-arcade-v3';
 const FILES = [
   './', 'index.html', 'shared.css', 'shared.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',
   'games/band.html', 'games/artist.html', 'games/stickers.html', 'games/memory.html', 'games/bubbles.html', 'games/maze.html',
   'games/whack.html', 'games/colors.html', 'games/animals.html', 'games/tictactoe.html', 'games/connect4.html',
+  'games/dressup.html', 'games/blocks.html', 'games/voice.html', 'games/sparkle.html', 'games/puzzle.html', 'games/shapes.html',
+  'games/simon.html', 'games/driving.html', 'games/fishing.html', 'games/hideseek.html', 'games/feed.html',
 ];
 
 self.addEventListener('install', (e) => {

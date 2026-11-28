@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Puzzel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { overflow: hidden; }
+  #board { position: absolute; border-radius: 14px; background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 3px rgba(255,255,255,.35); }
+  #ghost { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; }
+  .pc { position: absolute; left: 0; top: 0; touch-action: none; filter: drop-shadow(0 4px 3px rgba(0,0,0,.35)); transition: filter .2s; will-change: transform; }
+  .pc.drag { filter: drop-shadow(0 12px 8px rgba(0,0,0,.4)); }
+  .pc.done { filter: none; pointer-events: none; }
+  .pc.snap { transition: transform .15s ease-out; }
+  #done { position: absolute; inset: 0; z-index: 900; display: grid; place-items: center; text-align: center; background: rgba(20,10,50,.55); }
+  #done[hidden] { display: none; }
+  #done .big { font-size: 64px; }
+  #done h2 { margin: 0 0 16px; font-size: 34px; text-shadow: 0 3px 6px rgba(0,0,0,.4); }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="board"><canvas id="ghost"></canvas></div>
+  <div id="done" hidden><div><div class="big">🧩🎉</div><h2>Goed gedaan!</h2><button class="btn" id="nextBtn">Volgende puzzel ▶</button></div></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade;
+  const bar = A.header('Puzzel', { extra: '<button class="ib" id="mine" aria-label="Puzzel van jouw tekening" hidden>🎨</button><button class="ib" id="again" aria-label="Andere puzzel">🔄</button>' });
+  const stage = document.getElementById('stage'), boardEl = document.getElementById('board'), ghost = document.getElementById('ghost'), doneEl = document.getElementById('done');
+  const LVL = { key: 'puzzle', levels: ['4 stukjes', '9 stukjes', '16 stukjes'] };
+  const GRID = [2, 3, 4], GHOST = [0.4, 0.25, 0.12], TABS = [false, true, true];
+  const EF = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+
+  /* ---------- pictures, drawn procedurally ---------- */
+  const SCENES = [
+    { sky: ['#7fd3ff', '#d4f3ff'], ground: '#6bcf55', sun: true, items: [['🏡', .3, .55, .34], ['🐮', .72, .7, .26], ['🌳', .82, .42, .28], ['🐔', .25, .82, .16], ['🌻', .55, .86, .14]] },
+    { sky: ['#1a6fd1', '#5fc8ff'], ground: null, sea: true, items: [['🐳', .33, .4, .32], ['🐠', .75, .3, .18], ['🐙', .7, .72, .26], ['🐢', .25, .78, .2], ['🫧', .55, .15, .12]] },
+    { sky: ['#0b0630', '#3a1f7a'], ground: null, stars: true, items: [['🚀', .3, .45, .34], ['🪐', .74, .3, .28], ['🌙', .78, .74, .2], ['👽', .32, .82, .16], ['⭐', .56, .62, .12]] },
+    { sky: ['#ffb36b', '#ffe3a3'], ground: '#e9c46a', sun: true, items: [['🦁', .3, .62, .3], ['🦒', .74, .5, .34], ['🌴', .12, .4, .26], ['🐘', .64, .82, .2], ['🦓', .24, .86, .14]] },
+    { sky: ['#9be7ff', '#e6fbff'], ground: '#ffffff', sun: false, snow: true, items: [['⛄', .32, .6, .34], ['🐧', .72, .7, .22], ['🌲', .8, .4, .28], ['🦊', .2, .84, .16], ['❄️', .55, .2, .12]] },
+    { sky: ['#ff9ad5', '#ffe0f2'], ground: '#a6e37a', sun: true, rainbow: true, items: [['🦄', .35, .66, .34], ['🌈', .7, .3, .28], ['🦋', .78, .7, .16], ['🌷', .15, .86, .14], ['🍄', .62, .86, .14]] },
+  ];
+  function drawScene(c, S, sc) {
+    const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, S);
+    sky.addColorStop(0, sc.sky[0]); sky.addColorStop(1, sc.sky[1]); g.fillStyle = sky; g.fillRect(0, 0, S, S);
+    if (sc.stars) for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(255,255,255,${0.4 + Math.random() * 0.6})`; g.beginPath(); g.arc(Math.random() * S, Math.random() * S, S * (0.002 + Math.random() * 0.005), 0, 7); g.fill(); }
+    if (sc.rainbow) ['#ff4d4d', '#ff9f1c', '#ffe14d', '#4dd96b', '#4da6ff', '#a24bff'].forEach((col, i) => { g.strokeStyle = col; g.lineWidth = S * 0.035; g.beginPath(); g.arc(S * 0.5, S * 0.78, S * (0.48 - i * 0.035), Math.PI, 0); g.stroke(); });
+    if (sc.sun) { g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(S * 0.86, S * 0.13, S * 0.09, 0, 7); g.fill(); g.strokeStyle = '#ffd23f'; g.lineWidth = S * 0.012; for (let a = 0; a < 6.28; a += 0.785) { g.beginPath(); g.moveTo(S * 0.86 + Math.cos(a) * S * 0.12, S * 0.13 + Math.sin(a) * S * 0.12); g.lineTo(S * 0.86 + Math.cos(a) * S * 0.16, S * 0.13 + Math.sin(a) * S * 0.16); g.stroke(); } }
+    if (sc.ground) { g.fillStyle = sc.ground; g.beginPath(); g.moveTo(0, S * 0.62); g.quadraticCurveTo(S * 0.3, S * 0.55, S * 0.6, S * 0.63); g.quadraticCurveTo(S * 0.85, S * 0.69, S, S * 0.6); g.lineTo(S, S); g.lineTo(0, S); g.fill(); }
+    if (sc.sea) { g.fillStyle = '#f2d78a'; g.beginPath(); g.moveTo(0, S * 0.9); g.quadraticCurveTo(S * 0.5, S * 0.84, S, S * 0.9); g.lineTo(S, S); g.lineTo(0, S); g.fill(); }
+    if (sc.snow) { g.fillStyle = '#fff'; for (let i = 0; i < 40; i++) { g.beginPath(); g.arc(Math.random() * S, Math.random() * S * 0.6, S * 0.006, 0, 7); g.fill(); } }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    sc.items.forEach(([e, x, y, s]) => { g.font = `${S * s}px ${EF}`; g.fillText(e, S * x, S * y); });
+  }
+  function drawingPicture() { // the last Tiny Artist drawing (its autosave), if there is one
+    try { const d = JSON.parse(localStorage.getItem('ta-save') || 'null'); return d && d.img ? d : null; } catch (e) { return null; }
+  }
+  const mine = document.getElementById('mine'), saved = drawingPicture();
+  if (saved) mine.hidden = false;
+
+  /* ---------- puzzle state ---------- */
+  let diff = 0, n = 2, sceneIdx = -1, useMine = false, pic = null, pieces = [], placed = 0, bx, by, bs, cell, pad, dpr, layoutTray;
+  let hEdge, vEdge, z = 10;
+
+  function makePicture(cb) {
+    const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
+    if (useMine && saved) {
+      const g = c.getContext('2d'), img = new Image();
+      img.onload = () => { g.fillStyle = saved.bg || '#fff'; g.fillRect(0, 0, S, S); const s = Math.max(S / img.width, S / img.height); g.drawImage(img, (S - img.width * s) / 2, (S - img.height * s) / 2, img.width * s, img.height * s); cb(c); };
+      img.onerror = () => { useMine = false; makePicture(cb); };
+      img.src = saved.img; return;
+    }
+    let i; do { i = (Math.random() * SCENES.length) | 0; } while (i === sceneIdx && SCENES.length > 1); sceneIdx = i;
+    drawScene(c, S, SCENES[i]); cb(c);
+  }
+
+  // one edge of a piece, from (x0,y0) to (x1,y1); s = 0 flat, 1 tab out, -1 tab in
+  function edge(g, x0, y0, x1, y1, s) {
+    if (!s) { g.lineTo(x1, y1); return; }
+    const dx = x1 - x0, dy = y1 - y0, nx = dy, ny = -dx;
+    const P = (t, h) => [x0 + dx * t + nx * h * s, y0 + dy * t + ny * h * s];
+    g.lineTo(...P(0.36, 0));
+    g.bezierCurveTo(...P(0.42, 0.06), ...P(0.28, 0.22), ...P(0.5, 0.22));
+    g.bezierCurveTo(...P(0.72, 0.22), ...P(0.58, 0.06), ...P(0.64, 0));
+    g.lineTo(x1, y1);
+  }
+  function shapePath(g, p, x, y, c) {
+    g.beginPath(); g.moveTo(x, y);
+    edge(g, x, y, x + c, y, p.top); edge(g, x + c, y, x + c, y + c, p.right);
+    edge(g, x + c, y + c, x, y + c, p.bottom); edge(g, x, y + c, x, y, p.left); g.closePath();
+  }
+  function renderPiece(p) {
+    const cv = p.el, size = cell + pad * 2;
+    cv.width = cv.height = Math.round(size * dpr); cv.style.width = cv.style.height = size + 'px';
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = pic.width / (cell * n);
+    shapePath(g, p, pad, pad, cell); g.save(); g.clip();
+    g.drawImage(pic, (p.c * cell - pad) * k, (p.r * cell - pad) * k, size * k, size * k, 0, 0, size, size);
+    g.restore(); shapePath(g, p, pad, pad, cell);
+    g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.85)'; g.stroke();
+  }
+  function renderGhost() {
+    ghost.width = ghost.height = Math.round(bs * dpr);
+    const g = ghost.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.globalAlpha = GHOST[diff]; g.drawImage(pic, 0, 0, bs, bs); g.globalAlpha = 1;
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.5;
+    pieces.forEach((p) => { shapePath(g, p, p.c * cell, p.r * cell, cell); g.stroke(); });
+  }
+
+  function layout() {
+    const r = stage.getBoundingClientRect(), W = r.width, H = r.height, m = 12;
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    const land = W > H, place = () => {
+      if (land) { bx = m + 8; by = (H - bs) / 2; layoutTray = { x: bx + bs + m, y: m, w: W - bx - bs - 2 * m, h: H - 2 * m }; }
+      else { bx = (W - bs) / 2; by = m; layoutTray = { x: m, y: by + bs + m, w: W - 2 * m, h: H - by - bs - 2 * m }; }
+    };
+    // board as big as possible, but leave the tray enough room to spread the pieces out
+    bs = land ? Math.min(H - 2 * m, W * 0.55) : Math.min(W - 2 * m, H * 0.56);
+    const minBs = Math.min(W, H) * 0.42;
+    for (place(); bs > minBs && layoutTray.w * layoutTray.h < 1.2 * bs * bs; place()) bs -= 4;
+    cell = bs / n; pad = TABS[diff] ? cell * 0.25 : 0;
+    Object.assign(boardEl.style, { left: bx + 'px', top: by + 'px', width: bs + 'px', height: bs + 'px' });
+    if (!pic) return;
+    renderGhost();
+    pieces.forEach((p) => { renderPiece(p); if (p.done) move(p, home(p)); else move(p, trayPos(p)); });
+  }
+  const home = (p) => [bx + p.c * cell - pad, by + p.r * cell - pad];
+  function trayPos(p) { // a loose grid shaped like the tray, or where the child last dropped it (as fractions)
+    const t = layoutTray, size = cell + pad * 2;
+    if (!p.moved) {
+      const N = n * n, cols = Math.max(1, Math.min(N, Math.round(Math.sqrt(N * t.w / Math.max(1, t.h))))), rows = Math.ceil(N / cols);
+      p.fx = Math.min(1, Math.max(0, cols > 1 ? (p.k % cols + p.jx) / (cols - 1) : 0.5));
+      p.fy = Math.min(1, Math.max(0, rows > 1 ? (((p.k / cols) | 0) + p.jy) / (rows - 1) : 0.5));
+    }
+    const x = t.x + Math.max(0, t.w - size) * p.fx, y = t.y + Math.max(0, t.h - size) * p.fy;
+    return [x - (t.w < size ? (size - t.w) / 2 : 0), y - (t.h < size ? (size - t.h) / 2 : 0)];
+  }
+  function move(p, [x, y]) { p.x = x; p.y = y; p.el.style.transform = `translate(${x}px,${y}px)`; }
+
+  function newPuzzle() {
+    doneEl.hidden = true;
+    pieces.forEach((p) => p.el.remove()); pieces = []; placed = 0; pic = null;
+    n = GRID[diff];
+    hEdge = Array.from({ length: n }, () => Array.from({ length: n }, () => (Math.random() < 0.5 ? 1 : -1)));
+    vEdge = Array.from({ length: n }, () => Array.from({ length: n }, () => (Math.random() < 0.5 ? 1 : -1)));
+    const tabs = TABS[diff];
+    makePicture((c) => {
+      pic = c;
+      const order = A.shuffle([...Array(n * n).keys()]);
+      for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) {
+        const el = document.createElement('canvas'); el.className = 'pc';
+        const k = order[r * n + col];
+        const p = {
+          r, c: col, el, done: false,
+          top: tabs && r > 0 ? -hEdge[r - 1][col] : 0, bottom: tabs && r < n - 1 ? hEdge[r][col] : 0,
+          left: tabs && col > 0 ? -vEdge[r][col - 1] : 0, right: tabs && col < n - 1 ? vEdge[r][col] : 0,
+          k, jx: (Math.random() - 0.5) * 0.3, jy: (Math.random() - 0.5) * 0.3, moved: false, fx: 0, fy: 0,
+        };
+        el.style.zIndex = z++; stage.appendChild(el); pieces.push(p); bindDrag(p);
+      }
+      layout();
+      if (!A.ls.get('pz-hint')) { A.say('Sleep de stukjes naar de goede plek!'); A.ls.set('pz-hint', '1'); }
+    });
+  }
+
+  function bindDrag(p) {
+    let off = null;
+    p.el.addEventListener('pointerdown', (e) => {
+      if (p.done) return;
+      p.el.setPointerCapture(e.pointerId); p.el.classList.remove('snap'); p.el.classList.add('drag'); p.el.style.zIndex = z++;
+      off = [e.clientX - p.x, e.clientY - p.y]; A.play('flip');
+    });
+    p.el.addEventListener('pointermove', (e) => { if (off) move(p, [e.clientX - off[0], e.clientY - off[1]]); });
+    const up = () => {
+      if (!off) return; off = null; p.el.classList.remove('drag');
+      const [hx, hy] = home(p), tol = cell * (diff === 0 ? 0.45 : 0.3);
+      if (Math.hypot(p.x - hx, p.y - hy) < tol) {
+        p.done = true; p.el.classList.add('snap', 'done'); p.el.style.zIndex = 5; move(p, [hx, hy]); placed++;
+        snapSound(); const sr = stage.getBoundingClientRect(); A.burst(sr.left + hx + pad + cell / 2, sr.top + hy + pad + cell / 2, ['⭐', '✨'], 4);
+        if (placed === n * n) win();
+      } else {
+        // remember where it was dropped (as a tray fraction) so a resize keeps it close
+        const t = layoutTray, size = cell + pad * 2; p.moved = true;
+        p.fx = Math.min(1, Math.max(0, (p.x - t.x) / Math.max(1, t.w - size)));
+        p.fy = Math.min(1, Math.max(0, (p.y - t.y) / Math.max(1, t.h - size)));
+      }
+    };
+    p.el.addEventListener('pointerup', up); p.el.addEventListener('pointercancel', up);
+  }
+  function snapSound() { const t = A.now(); A.noise(t, 0.03, 0.5, 'bandpass', 2400, 3); A.osc('triangle', 520, 780, t, 0.1, 0.35); }
+  function win() {
+    setTimeout(() => { A.play('win'); A.confetti(); }, 250);
+    setTimeout(() => { doneEl.hidden = false; }, 1300);
+  }
+
+  document.getElementById('nextBtn').addEventListener('click', () => { A.play('tap'); useMine = false; newPuzzle(); });
+  document.getElementById('again').addEventListener('click', () => { A.play('tap'); useMine = false; newPuzzle(); });
+  mine.addEventListener('click', () => { A.play('tap'); useMine = true; newPuzzle(); });
+  addEventListener('resize', layout);
+  const setDiff = (d) => { diff = d; newPuzzle(); };
+  A.levelButton(bar, LVL, setDiff);
+  layout();
+  A.start({ emoji: '🧩', title: 'Puzzel', hint: saved ? 'Sleep de stukjes naar de goede plek! Tik op 🎨 voor een puzzel van jouw tekening.' : 'Sleep de stukjes naar de goede plek!', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

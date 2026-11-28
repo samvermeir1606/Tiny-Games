@@ -40,7 +40,9 @@
 <script>
 (() => {
   const A = Arcade;
-  A.header('Dierengeluiden');
+  const bar = A.header('Dierengeluiden');
+  const LVL = { key: 'animals', levels: ['Kies uit 3 dieren', '3, later 4 dieren', '4, later 6 dieren'] };
+  let diff = 0;
   const V = (o) => A.voc(o), many = (o, ds) => ds.forEach((d) => A.voc({ ...o, delay: d }));
   const ANIMALS = [
     { n: 'Kat', s: 'Miauw', e: '🐱', f: () => V({ type: 'sawtooth', pts: [[0, 450], [.15, 900], [.4, 700], [.65, 380]], dur: .7, peak: .5, lp: 3000, pk: [1400, 2, 10], vib: [7, 15] }) },
@@ -58,7 +60,7 @@
 
   function replay() { spk.classList.remove('pulse'); void spk.offsetWidth; spk.classList.add('pulse'); target.f(); }
   function round() {
-    locked = false; const n = score >= 6 ? 4 : 3;
+    locked = false; const n = diff === 0 ? 3 : diff === 1 ? (score >= 6 ? 4 : 3) : (score >= 5 ? 6 : 4);
     do { target = A.rand(ANIMALS); } while (target === prev);
     prev = target;
     const opts = A.shuffle([target, ...A.shuffle(ANIMALS.filter((a) => a !== target)).slice(0, n - 1)]);
@@ -83,7 +85,9 @@
     }
   }
   spk.addEventListener('click', () => { if (target) replay(); });
-  A.start({ emoji: '🐮', title: 'Dierengeluiden', hint: 'Luister en tik op het dier dat dit geluid maakt!' }, round);
+  const setDiff = (d) => { diff = d; score = 0; scoreEl.textContent = '⭐ 0'; round(); };
+  A.levelButton(bar, LVL, setDiff);
+  A.start({ emoji: '🐮', title: 'Dierengeluiden', hint: 'Luister en tik op het dier dat dit geluid maakt!', ...LVL }, setDiff);
 })();
 </script>
 </body>

@@ -45,6 +45,10 @@
       ['games/band.html', '🥁', 'Tiny Band', 'Muziek maken', '#ff5d73', '#ff9a3c'],
       ['games/artist.html', '🎨', 'Tiny Artist', 'Tekenen & kleuren', '#a24bff', '#ff4fb8'],
       ['games/stickers.html', '🦄', 'Stickers', 'Maak een plaatje', '#3fc7c7', '#4d8bff'],
+      ['games/dressup.html', '👒', 'Aankleden', 'Kies een outfit', '#ff7eb6', '#ff5d73'],
+      ['games/blocks.html', '🧱', 'Blokken bouwen', 'Bouw een toren', '#ff9a3c', '#e62b2b'],
+      ['games/voice.html', '🎤', 'Gekke stemmen', 'Neem je stem op', '#22c7e8', '#5b3df5'],
+      ['games/sparkle.html', '🎆', 'Vuurwerk & zand', 'Veeg en kijk', '#5b3df5', '#ff4fb8'],
     ]],
     ['Spelen', [
       ['games/memory.html', '🃏', 'Memory', 'Vind de paartjes', '#ffb02e', '#ff7a45'],
@@ -53,6 +57,13 @@
       ['games/whack.html', '🔨', 'Mollen meppen', 'Wees snel!', '#8b5a2b', '#d9822b'],
       ['games/colors.html', '🌈', 'Kleuren', 'Tik op de kleur', '#ff4fb8', '#ffd21f'],
       ['games/animals.html', '🐮', 'Dierengeluiden', 'Wie zegt boe?', '#6bd66b', '#2fbf4f'],
+      ['games/puzzle.html', '🧩', 'Puzzel', 'Leg de stukjes', '#4d8bff', '#9b6bff'],
+      ['games/shapes.html', '🔺', 'Vormen & sorteren', 'Waar hoort het?', '#ffd21f', '#ff9a3c'],
+      ['games/simon.html', '🐸', 'Doe mij na', 'Onthoud de kleuren', '#2fbf4f', '#22c7e8'],
+      ['games/driving.html', '🚗', 'Autorijden', 'Ontwijk de pionnen', '#e62b2b', '#ff9a3c'],
+      ['games/fishing.html', '🎣', 'Vissen', 'Vang de vissen', '#1b7fd6', '#3fc7c7'],
+      ['games/hideseek.html', '🔍', 'Verstoppertje', 'Waar is het dier?', '#14a38b', '#6bd66b'],
+      ['games/feed.html', '🥕', 'Dieren voeren', 'Wie eet wat?', '#ff9a3c', '#ffd21f'],
     ]],
     ['Met z\'n tweeën of tegen de computer', [
       ['games/tictactoe.html', '⭕', 'Boter, kaas en eieren', 'Drie op een rij', '#9b6bff', '#5b3df5'],
@@ -69,11 +80,10 @@
       g.insertAdjacentHTML('beforeend', `<a class="tile" href="${href}" style="--a:${a};--b:${b}"><i>${e}</i>${n}<small>${sub}</small></a>`);
     });
     if (items.length % 2) {
-      g.insertAdjacentHTML('beforeend', `<a class="tile" href="#" id="surprise" style="--a:#ffd23f;--b:#ff9a3c"><i>🎲</i>Verras me!<small>Kies een spel</small></a>`);
+      g.insertAdjacentHTML('beforeend', `<a class="tile surprise" href="#" style="--a:#ffd23f;--b:#ff9a3c"><i>🎲</i>Verras me!<small>Kies een spel</small></a>`);
     }
   });
-  const sp = document.getElementById('surprise');
-  if (sp) sp.addEventListener('click', (e) => { e.preventDefault(); location.href = all[(Math.random() * all.length) | 0]; });
+  document.querySelectorAll('.surprise').forEach((sp) => sp.addEventListener('click', (e) => { e.preventDefault(); location.href = all[(Math.random() * all.length) | 0]; }));
   Arcade.bindMute(document.getElementById('arMute'));
 </script>
 </body>

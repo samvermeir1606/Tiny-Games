@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Vissen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  body { background: linear-gradient(180deg, #1aa3e8, #0b5fa8 70%, #0a3f7a) fixed; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: absolute; top: 2px; left: 12px; right: 12px; display: flex; align-items: center; gap: 12px; font-weight: 900; font-size: 24px; text-shadow: 0 2px 4px rgba(0,0,0,.35); pointer-events: none; }
+  #ask { flex: 1; text-align: center; font-size: 22px; }
+  #ask i { display: inline-block; width: 22px; height: 22px; border-radius: 50%; vertical-align: -3px; border: 3px solid #fff; margin-left: 4px; }
+  #timer { position: absolute; top: 40px; left: 14px; right: 14px; height: 14px; border-radius: 7px; background: rgba(0,0,0,.25); overflow: hidden; pointer-events: none; }
+  #timer[hidden] { display: none; }
+  #timer b { display: block; height: 100%; width: 100%; background: #ffd23f; transition: width .25s linear; }
+  #end { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; text-align: center; background: rgba(20,10,50,.78); }
+  #end[hidden] { display: none; }
+  #end .big { font-size: 64px; }
+  #end h2 { margin: 0 0 4px; font-size: 32px; } #end p { font-size: 22px; margin: 0 0 18px; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div id="hud"><span id="score">🪣 0</span><span id="ask"></span><span id="say" style="width:40px"></span></div>
+  <div id="timer" hidden><b></b></div>
+  <div id="end" hidden><div><div class="big">⏰</div><h2>Tijd om!</h2><p id="res"></p><button class="btn" id="again">Nog een keer</button></div></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, TAU = Math.PI * 2;
+  const bar = A.header('Vissen');
+  const stage = document.getElementById('stage'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const scoreEl = document.getElementById('score'), askEl = document.getElementById('ask'), timerEl = document.getElementById('timer'), timerB = timerEl.querySelector('b');
+  const COLORS = [
+    { n: 'rode', c: '#ff4d5e' }, { n: 'gele', c: '#ffd21f' }, { n: 'blauwe', c: '#3d8bff' },
+    { n: 'groene', c: '#3fcf5a' }, { n: 'paarse', c: '#b25bff' }, { n: 'oranje', c: '#ff9a2e' },
+  ];
+  // size = fraction of the short screen side; speed in short-sides per second; max = fish on screen
+  const LEVELS = [
+    { size: 0.2, speed: [0.10, 0.16], max: 5, ask: false, junk: 0, time: 0 },
+    { size: 0.14, speed: [0.17, 0.27], max: 7, ask: true, junk: 0, time: 0 },
+    { size: 0.115, speed: [0.28, 0.45], max: 8, ask: false, junk: 0.3, time: 45 },
+  ];
+  const LVL = { key: 'fishing', levels: ['Grote, trage visjes', 'Vang de juiste kleur', 'Snel! Geen laars of kwal'] };
+  let W, H, dpr, S, L = LEVELS[0], diff = 0, running = false, fish = [], flying = [], bubbles = [], score = 0, target = null, left = 0, tick, spawnT = 0, bucketBounce = 0;
+
+  function resize() {
+    const r = stage.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2); W = r.width; H = r.height; S = Math.min(W, H);
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  const bucket = () => ({ x: W - S * 0.13, y: H - S * 0.12 });
+  const top = () => H * 0.16; // keep fish below the hud
+
+  function spawn(atX) {
+    const dir = Math.random() < 0.5 ? 1 : -1, r = S * L.size * (0.85 + Math.random() * 0.3);
+    const junk = L.junk && Math.random() < L.junk;
+    let col = A.rand(COLORS);
+    if (target && !fish.some((f) => f.col === target && !f.junk) && Math.random() < 0.7) col = target; // keep the asked colour around
+    const y = top() + r + Math.random() * Math.max(10, H * 0.78 - top() - 2 * r);
+    fish.push({
+      x: atX != null ? atX : dir > 0 ? -r * 1.5 : W + r * 1.5, y, y0: y, r, dir, col, ph: Math.random() * TAU,
+      v: S * (L.speed[0] + Math.random() * (L.speed[1] - L.speed[0])) * (junk ? 0.6 : 1),
+      junk: junk ? A.rand(['👢', '🪼', '🥫']) : null, flee: 0,
+    });
+  }
+  function newTarget() {
+    if (!L.ask) { target = null; askEl.innerHTML = ''; return; }
+    const prev = target; do { target = A.rand(COLORS); } while (target === prev);
+    askEl.innerHTML = `Vang een ${target.n} vis!<i style="background:${target.c}"></i>`;
+    A.say(`Vang een ${target.n} vis!`);
+  }
+  function hud() { scoreEl.textContent = '🪣 ' + score; }
+  function splash(big) { const t = A.now(); A.noise(t, big ? 0.3 : 0.18, 0.4, 'bandpass', 1100, 1); A.osc('sine', 500, 1100, t + 0.03, 0.12, 0.3); }
+
+  cv.addEventListener('pointerdown', (e) => {
+    if (!running) return;
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    for (let i = fish.length - 1; i >= 0; i--) {
+      const f = fish[i], dx = (x - f.x) / (f.r * 1.15), dy = (y - f.y) / (f.r * 0.85);
+      if (dx * dx + dy * dy > 1) continue;
+      if (f.junk) { // hard level: tapped something you should not catch
+        fish.splice(i, 1); A.play('wrong'); stage.classList.add('shake'); setTimeout(() => stage.classList.remove('shake'), 400);
+        score = Math.max(0, score - 1); hud(); A.burst(f.x, f.y, ['💦', '😖'], 4);
+        return;
+      }
+      if (target && f.col !== target) { // wrong colour: the fish darts away
+        if (!f.flee) { f.flee = 1; f.dir = x < f.x ? 1 : -1; A.play('wrong'); }
+        return;
+      }
+      fish.splice(i, 1); flying.push({ ...f, t: 0, sx: f.x, sy: f.y });
+      splash(true); A.play('pop', 30); A.burst(f.x, f.y, ['💦', '⭐', '✨'], 5);
+      return;
+    }
+    // missed: little ripple of bubbles
+    for (let k = 0; k < 4; k++) bubbles.push({ x: x + (Math.random() - 0.5) * 20, y, r: 3 + Math.random() * 5, v: 40 + Math.random() * 40 });
+    A.play('miss');
+  });
+
+  function caught(f) {
+    score++; hud(); bucketBounce = 1; A.play('ding');
+    if (score % 10 === 0) { A.confetti(28); A.play('win'); }
+    if (L.ask) setTimeout(() => { if (running) newTarget(); }, 500);
+  }
+  function startRound() {
+    clearInterval(tick); document.getElementById('end').hidden = true;
+    fish = []; flying = []; score = 0; hud(); running = true; target = null;
+    for (let i = 0; i < Math.ceil(L.max / 2); i++) spawn(W * (0.15 + Math.random() * 0.7));
+    newTarget();
+    timerEl.hidden = !L.time;
+    if (L.time) {
+      left = L.time; timerB.style.width = '100%';
+      tick = setInterval(() => { left--; timerB.style.width = (left / L.time * 100) + '%'; if (left <= 0) finish(); }, 1000);
+    }
+  }
+  function finish() {
+    running = false; clearInterval(tick);
+    const key = 'fish-best-' + diff, best = +(A.ls.get(key) || 0), isBest = score > best; if (isBest) A.ls.set(key, score);
+    document.getElementById('res').textContent = `Je hebt ${score} vissen gevangen! ${isBest ? '🏆 Nieuw record!' : '(record: ' + best + ')'}`;
+    document.getElementById('end').hidden = false; A.play('win'); if (isBest || score >= 15) A.confetti();
+  }
+  function setDiff(d) { diff = d; L = LEVELS[d]; startRound(); }
+
+  function drawFish(f, t) {
+    const { r, dir } = f, wig = Math.sin(t / 120 + f.ph) * 0.25;
+    ctx.save(); ctx.translate(f.x, f.y); ctx.scale(dir, 1);
+    if (f.junk) {
+      ctx.font = `${r * 1.5}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.rotate(Math.sin(t / 400 + f.ph) * 0.2); ctx.fillText(f.junk, 0, 0); ctx.restore(); return;
+    }
+    ctx.fillStyle = f.col.c;
+    ctx.beginPath(); ctx.moveTo(-r * 0.75, 0); ctx.lineTo(-r * 1.35, -r * (0.55 + wig)); ctx.lineTo(-r * 1.35, r * (0.55 - wig)); ctx.closePath(); ctx.fill(); // tail
+    ctx.beginPath(); ctx.moveTo(-r * 0.1, -r * 0.6); ctx.quadraticCurveTo(r * 0.2, -r * 1.05, r * 0.45, -r * 0.55); ctx.fill(); // fin
+    ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.68, 0, 0, TAU); ctx.fill(); // body
+    ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.ellipse(r * 0.05, -r * 0.25, r * 0.6, r * 0.22, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = r * 0.08; ctx.beginPath(); ctx.arc(-r * 0.3, 0, r * 0.45, -0.9, 0.9); ctx.stroke(); // stripe
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(r * 0.5, -r * 0.15, r * 0.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(r * 0.56, -r * 0.15, r * 0.1, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#7a2a3a'; ctx.lineWidth = r * 0.07; ctx.beginPath(); ctx.arc(r * 0.72, r * 0.15, r * 0.12, 0.3, 2.2); ctx.stroke(); // smile
+    ctx.restore();
+  }
+
+  let last = performance.now(), seaweed = [];
+  for (let i = 0; i < 9; i++) seaweed.push({ x: Math.random(), h: 0.12 + Math.random() * 0.16, ph: Math.random() * TAU, c: A.rand(['#2fae5a', '#1f8f4a', '#45c46a']) });
+  function frame(t) {
+    const dt = Math.min(0.05, (t - last) / 1000); last = t;
+    if (running) {
+      spawnT -= dt;
+      if (spawnT <= 0 && fish.length < L.max) { spawn(); spawnT = 0.5 + Math.random() * 0.9; }
+    }
+    fish.forEach((f) => {
+      const v = f.v * (f.flee ? 3 : 1);
+      f.x += f.dir * v * dt; f.ph += dt * 2; f.y = f.y0 + Math.sin(f.ph) * f.r * 0.25;
+    });
+    fish = fish.filter((f) => f.x > -f.r * 2 && f.x < W + f.r * 2);
+    const B = bucket();
+    flying.forEach((f) => {
+      f.t += dt * 1.6; const k = Math.min(1, f.t);
+      f.x = f.sx + (B.x - f.sx) * k; f.y = f.sy + (B.y - f.sy) * k - Math.sin(k * Math.PI) * S * 0.25;
+      if (f.t >= 1 && !f.done) { f.done = true; caught(f); }
+    });
+    flying = flying.filter((f) => !f.done);
+    if (Math.random() < dt * 3) bubbles.push({ x: Math.random() * W, y: H + 10, r: 3 + Math.random() * 6, v: 30 + Math.random() * 40 });
+    bubbles.forEach((b) => { b.y -= b.v * dt; b.x += Math.sin(b.y / 30) * 0.3; }); bubbles = bubbles.filter((b) => b.y > -10);
+    bucketBounce = Math.max(0, bucketBounce - dt * 3);
+
+    ctx.clearRect(0, 0, W, H);
+    // light rays
+    ctx.fillStyle = 'rgba(255,255,255,.06)';
+    for (let i = 0; i < 4; i++) { const x = W * (0.15 + i * 0.25) + Math.sin(t / 3000 + i) * 30; ctx.beginPath(); ctx.moveTo(x - 30, 0); ctx.lineTo(x + 30, 0); ctx.lineTo(x + 110, H); ctx.lineTo(x - 50, H); ctx.fill(); }
+    // sand + seaweed
+    ctx.fillStyle = '#e9cf8a'; ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(0, H - S * 0.07); ctx.quadraticCurveTo(W * 0.5, H - S * 0.12, W, H - S * 0.06); ctx.lineTo(W, H); ctx.fill();
+    seaweed.forEach((s) => {
+      const x = s.x * W, h = s.h * H; ctx.strokeStyle = s.c; ctx.lineWidth = 9; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, H);
+      for (let k = 1; k <= 6; k++) ctx.lineTo(x + Math.sin(t / 700 + s.ph + k * 0.7) * 10 * k / 3, H - h * k / 6);
+      ctx.stroke();
+    });
+    bubbles.forEach((b) => { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.stroke(); });
+    fish.forEach((f) => drawFish(f, t));
+    flying.forEach((f) => { ctx.save(); ctx.translate(f.x, f.y); ctx.scale(1 - f.t * 0.5, 1 - f.t * 0.5); ctx.translate(-f.x, -f.y); drawFish(f, t); ctx.restore(); });
+    // bucket
+    ctx.font = `${S * 0.17 * (1 + bucketBounce * 0.2)}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('🪣', B.x, B.y);
+    requestAnimationFrame(frame);
+  }
+
+  document.getElementById('again').addEventListener('click', () => { A.play('tap'); startRound(); });
+  askEl.addEventListener('click', () => { if (target) A.say(`Vang een ${target.n} vis!`); });
+  A.levelButton(bar, LVL, setDiff);
+  resize(); addEventListener('resize', resize);
+  for (let i = 0; i < 4; i++) spawn(W * (0.15 + Math.random() * 0.7));
+  requestAnimationFrame(frame);
+  A.start({ emoji: '🎣', title: 'Vissen', hint: 'Tik op een visje om het te vangen en in je emmer te doen!', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

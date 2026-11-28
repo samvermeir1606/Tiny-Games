@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Autorijden</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  body { background: #5cb84a; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: absolute; top: 4px; left: 12px; right: 12px; display: flex; justify-content: space-between; font-weight: 900; font-size: 26px; text-shadow: 0 2px 4px rgba(0,0,0,.4); pointer-events: none; }
+  #hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 20px; font-weight: 800; pointer-events: none; transition: opacity .5s; text-shadow: 0 2px 4px rgba(0,0,0,.5); }
+  #end { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; text-align: center; background: rgba(20,10,50,.78); }
+  #end[hidden] { display: none; }
+  #end .big { font-size: 64px; }
+  #end h2 { margin: 0 0 4px; font-size: 32px; } #end p { font-size: 22px; margin: 0 0 18px; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div id="hud"><span id="score">⭐ 0</span><span id="hearts"></span></div>
+  <div id="hint">Sleep met je vinger om te sturen</div>
+  <div id="end" hidden><div><div class="big">🏁</div><h2>Klaar!</h2><p id="res"></p><button class="btn" id="again">Nog een keer</button></div></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, TAU = Math.PI * 2;
+  const bar = A.header('Autorijden', { extra: '<button class="ib" id="honk" aria-label="Toeter">📯</button>' });
+  const stage = document.getElementById('stage'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const scoreEl = document.getElementById('score'), heartsEl = document.getElementById('hearts'), hint = document.getElementById('hint');
+  // speed in screen-heights per second; obst/star = seconds between spawns; hearts 0 = can't crash (just wobble)
+  const LEVELS = [
+    { lanes: 3, road: 0.94, speed: 0.30, maxSpeed: 0.30, accel: 0, obst: 2.4, star: 0.6, cars: 0, hearts: 0 },
+    { lanes: 3, road: 0.86, speed: 0.45, maxSpeed: 0.55, accel: 0.004, obst: 1.3, star: 0.9, cars: 0.25, hearts: 3 },
+    { lanes: 4, road: 0.9, speed: 0.55, maxSpeed: 1.05, accel: 0.012, obst: 0.85, star: 1.0, cars: 0.45, hearts: 3 },
+  ];
+  const LVL = { key: 'driving', levels: ['Rustig rijden, niet kapot', 'Pas op, 3 hartjes', 'Snel en druk verkeer'] };
+  const CAR_COLORS = ['#2d7dff', '#ffd21f', '#2fbf4f', '#a24bff', '#ff8a1f', '#ffffff'];
+  let W, H, dpr, L = LEVELS[0], diff = 0, running = false, objs = [], score = 0, hearts = 0, speed = 0, dist = 0;
+  let carX = 0.5, targetX = 0.5, wobble = 0, hurt = 0, tObst = 1, tStar = 0.3, scenery = [], steered = false;
+
+  function resize() {
+    const r = stage.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2); W = r.width; H = r.height;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  // road geometry in pixels, recomputed each frame so rotating the phone just works
+  function geo() {
+    const roadW = Math.min(W * L.road, H * 0.85, 560), x0 = (W - roadW) / 2, laneW = roadW / L.lanes;
+    const carW = Math.min(laneW * 0.58, H * 0.1), carH = carW * 1.65;
+    return { roadW, x0, laneW, carW, carH, carY: H - carH * 0.9 - 16 };
+  }
+  const laneX = (i) => (i + 0.5) / L.lanes; // 0..1 across the road
+
+  function hud() {
+    scoreEl.textContent = '⭐ ' + score;
+    heartsEl.textContent = L.hearts ? '❤️'.repeat(Math.max(0, hearts)) + '🤍'.repeat(Math.max(0, L.hearts - hearts)) : '';
+  }
+  function honk() {
+    const t = A.now(); A.osc('square', 392, 0, t, 0.22, 0.12); A.osc('square', 494, 0, t, 0.22, 0.1);
+    A.osc('square', 392, 0, t + 0.28, 0.3, 0.12); A.osc('square', 494, 0, t + 0.28, 0.3, 0.1);
+  }
+  function crashSound() { const t = A.now(); A.noise(t, 0.3, 0.6, 'lowpass', 1200); A.osc('sawtooth', 160, 50, t, 0.3, 0.35); }
+  function splash() { const t = A.now(); A.noise(t, 0.35, 0.45, 'bandpass', 1400, 1.2); }
+
+  function spawnObstacle() {
+    const lane = (Math.random() * L.lanes) | 0, r = Math.random();
+    if (r < L.cars) objs.push({ k: 'car', x: laneX(lane), y: -0.15, c: A.rand(CAR_COLORS), v: 0.45 + Math.random() * 0.2 });
+    else if (r < L.cars + 0.25) objs.push({ k: 'puddle', x: laneX(lane), y: -0.1, v: 1 });
+    else objs.push({ k: 'block', x: laneX(lane), y: -0.1, e: A.rand(['🚧', '🪨', '📦']), v: 1 });
+  }
+  function spawnStar() {
+    const lane = (Math.random() * L.lanes) | 0;
+    if (objs.some((o) => o.k !== 'star' && Math.abs(o.x - laneX(lane)) < 0.01 && o.y < 0.15)) return;
+    objs.push({ k: 'star', x: laneX(lane), y: -0.1, e: Math.random() < 0.8 ? '⭐' : '🪙', v: 1 });
+  }
+
+  const pt = (e) => { const r = cv.getBoundingClientRect(), g = geo(); return Math.max(0.04, Math.min(0.96, (e.clientX - r.left - g.x0) / g.roadW)); };
+  let dragging = false;
+  cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); dragging = true; targetX = pt(e); if (!steered) { steered = true; hint.style.opacity = 0; } });
+  cv.addEventListener('pointermove', (e) => { if (dragging) targetX = pt(e); });
+  cv.addEventListener('pointerup', () => { dragging = false; }); cv.addEventListener('pointercancel', () => { dragging = false; });
+
+  function hit(o) {
+    if (o.k === 'star') {
+      score++; hud(); A.play('ding'); const g = geo(); A.burst(g.x0 + o.x * g.roadW, o.y * H, ['⭐', '✨'], 5);
+      if (score % 10 === 0) { A.confetti(26); A.play('win'); }
+      return true;
+    }
+    if (o.k === 'puddle') { if (!o.done) { o.done = true; wobble = 0.8; splash(); } return false; }
+    if (hurt > 0) return false;
+    wobble = 0.7;
+    if (!L.hearts) { A.play('boing'); o.fly = 1; return false; }
+    hearts--; hud(); crashSound(); hurt = 1.6; o.fly = 1; stage.classList.add('shake'); setTimeout(() => stage.classList.remove('shake'), 400);
+    if (hearts <= 0) finish();
+    return false;
+  }
+  function finish() {
+    running = false;
+    const key = 'drive-best-' + diff, best = +(A.ls.get(key) || 0), isBest = score > best; if (isBest) A.ls.set(key, score);
+    setTimeout(() => {
+      document.getElementById('res').textContent = `Je hebt ${score} sterren gepakt! ${isBest ? '🏆 Nieuw record!' : '(record: ' + best + ')'}`;
+      document.getElementById('end').hidden = false; A.play('win'); if (isBest || score >= 15) A.confetti();
+    }, 600);
+  }
+  function startRound() {
+    document.getElementById('end').hidden = true; objs = []; score = 0; hearts = L.hearts; speed = L.speed; carX = targetX = laneX((L.lanes / 2) | 0);
+    tObst = 1.5; tStar = 0.4; wobble = 0; hurt = 0; hud(); running = true;
+  }
+  function setDiff(d) { diff = d; L = LEVELS[d]; startRound(); }
+
+  for (let i = 0; i < 10; i++) scenery.push({ side: i % 2, y: Math.random(), o: Math.random(), e: A.rand(['🌳', '🌲', '🌷', '🌼', '🏠', '🌳']) });
+
+  function drawCar(x, y, w, h, color, flip) {
+    ctx.save(); ctx.translate(x, y); if (flip) ctx.rotate(Math.PI);
+    ctx.fillStyle = '#222'; [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sy]) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(sx * w * 0.5 - w * 0.12, sy * h * 0.28 - h * 0.1, w * 0.24, h * 0.2, 4) : ctx.rect(sx * w * 0.5 - w * 0.12, sy * h * 0.28 - h * 0.1, w * 0.24, h * 0.2); ctx.fill(); });
+    ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-w / 2, -h / 2, w, h, w * 0.3) : ctx.rect(-w / 2, -h / 2, w, h); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(-w / 2, h * 0.32, w, h * 0.18);
+    ctx.fillStyle = '#bfe8ff'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-w * 0.36, -h * 0.28, w * 0.72, h * 0.22, 5) : ctx.rect(-w * 0.36, -h * 0.28, w * 0.72, h * 0.22); ctx.fill();
+    ctx.fillStyle = 'rgba(191,232,255,.75)'; ctx.fillRect(-w * 0.32, h * 0.12, w * 0.64, h * 0.14);
+    ctx.fillStyle = '#fff6a8'; ctx.beginPath(); ctx.arc(-w * 0.3, -h * 0.47, w * 0.09, 0, TAU); ctx.arc(w * 0.3, -h * 0.47, w * 0.09, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  let last = performance.now();
+  function frame(t) {
+    const dt = Math.min(0.05, (t - last) / 1000); last = t;
+    const g = geo();
+    if (running) {
+      speed = Math.min(L.maxSpeed, speed + L.accel * dt);
+      dist += speed * dt;
+      tObst -= dt; tStar -= dt;
+      if (tObst <= 0) { spawnObstacle(); tObst = L.obst * (0.75 + Math.random() * 0.5) * (L.speed / speed); }
+      if (tStar <= 0) { spawnStar(); tStar = L.star * (0.7 + Math.random() * 0.6); }
+      carX += (targetX - carX) * Math.min(1, dt * 9);
+      wobble = Math.max(0, wobble - dt); hurt = Math.max(0, hurt - dt);
+      objs.forEach((o) => {
+        o.y += speed * (o.k === 'car' ? o.v : 1) * dt;
+        if (o.fly) { o.fly -= dt * 2; o.x += (o.x < carX ? -1 : 1) * dt * 1.2; }
+      });
+      const px = g.x0 + carX * g.roadW, py = g.carY;
+      objs = objs.filter((o) => {
+        if (o.y > 1.2 || (o.fly !== undefined && o.fly <= 0)) return false;
+        if (o.fly) return true;
+        const ox = g.x0 + o.x * g.roadW, oy = o.y * H;
+        const rw = o.k === 'car' ? g.carW * 0.9 : o.k === 'puddle' ? g.laneW * 0.35 : g.carW * 0.55;
+        const rh = o.k === 'car' ? g.carH * 0.9 : rw * 0.8;
+        if (Math.abs(ox - px) < (g.carW + rw) / 2 * 0.85 && Math.abs(oy - py) < (g.carH + rh) / 2 * 0.8) return !hit(o);
+        return true;
+      });
+    }
+
+    // grass + scenery
+    ctx.fillStyle = '#5cb84a'; ctx.fillRect(0, 0, W, H);
+    const side = g.x0;
+    ctx.font = `${Math.max(26, Math.min(side * 0.55, 56))}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (side > 22) scenery.forEach((s) => {
+      const y = ((s.y + dist * 0.9) % 1.2) * H - 0.1 * H;
+      const x = s.side ? g.x0 + g.roadW + side * (0.3 + s.o * 0.4) : side * (0.3 + s.o * 0.4);
+      ctx.fillText(s.e, x, y);
+    });
+    // road
+    ctx.fillStyle = '#4a4a55'; ctx.fillRect(g.x0, 0, g.roadW, H);
+    ctx.fillStyle = '#fff'; ctx.fillRect(g.x0 + 4, 0, 5, H); ctx.fillRect(g.x0 + g.roadW - 9, 0, 5, H);
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    const dash = H * 0.09, off = (dist * H) % (dash * 2);
+    for (let i = 1; i < L.lanes; i++) {
+      const x = g.x0 + i * g.laneW - 3;
+      for (let y = -dash * 2 + off; y < H; y += dash * 2) ctx.fillRect(x, y, 6, dash);
+    }
+    // objects
+    objs.forEach((o) => {
+      const x = g.x0 + o.x * g.roadW, y = o.y * H;
+      ctx.save(); if (o.fly) { ctx.globalAlpha = Math.max(0, o.fly); ctx.translate(x, y); ctx.rotate((1 - o.fly) * 6); ctx.translate(-x, -y); }
+      if (o.k === 'car') drawCar(x, y, g.carW * 0.95, g.carH * 0.95, o.c, false);
+      else if (o.k === 'puddle') { ctx.fillStyle = 'rgba(80,170,255,.75)'; ctx.beginPath(); ctx.ellipse(x, y, g.laneW * 0.36, g.laneW * 0.2, 0, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.beginPath(); ctx.ellipse(x - g.laneW * 0.1, y - g.laneW * 0.05, g.laneW * 0.1, g.laneW * 0.04, 0, 0, TAU); ctx.fill(); }
+      else { ctx.font = `${g.carW * (o.k === 'star' ? 0.8 : 0.85)}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`; ctx.fillText(o.e, x, y + (o.k === 'star' ? Math.sin(t / 200 + o.x * 9) * 3 : 0)); }
+      ctx.restore();
+    });
+    // player car
+    const wob = wobble > 0 ? Math.sin(t / 30) * wobble * 0.35 : 0;
+    if (!(hurt > 0 && Math.floor(t / 110) % 2)) {
+      ctx.save(); ctx.translate(g.x0 + carX * g.roadW, g.carY); ctx.rotate(wob + (targetX - carX) * 0.8); drawCar(0, 0, g.carW, g.carH, '#ff3b4f', false); ctx.restore();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  document.getElementById('honk').addEventListener('click', honk);
+  document.getElementById('again').addEventListener('click', () => { A.play('tap'); startRound(); });
+  A.levelButton(bar, LVL, setDiff);
+  resize(); addEventListener('resize', resize); requestAnimationFrame(frame);
+  A.start({ emoji: '🚗', title: 'Autorijden', hint: 'Stuur je auto met je vinger. Pak de sterren en ontwijk de obstakels!', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Doe mij na</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { display: flex; flex-direction: column; padding: 0 14px 16px; }
+  #hud { display: flex; justify-content: space-between; align-items: center; font-weight: 900; font-size: 22px; padding: 0 4px; min-height: 32px; }
+  #msg { text-align: center; font-weight: 800; font-size: 22px; min-height: 34px; margin: 4px 0 10px; }
+  #pads { flex: 1; min-height: 0; display: grid; gap: 14px; grid-template-columns: repeat(var(--c), 1fr); grid-template-rows: repeat(var(--r), 1fr); width: 100%; max-width: 640px; margin: 0 auto; }
+  .pad {
+    border-radius: 30px; background: var(--pc); opacity: .55; container-type: size; display: grid; place-items: center;
+    box-shadow: inset 0 -10px 0 rgba(0,0,0,.2), 0 6px 0 rgba(0,0,0,.3); transition: opacity .12s, transform .12s, filter .12s;
+  }
+  .pad span { font-size: min(52cqw, 52cqh); line-height: 1; filter: drop-shadow(0 3px 2px rgba(0,0,0,.25)); }
+  .pad.lit { opacity: 1; transform: scale(1.06); filter: brightness(1.18); box-shadow: inset 0 -10px 0 rgba(0,0,0,.15), 0 0 30px 6px var(--pc), 0 6px 0 rgba(0,0,0,.3); }
+  #pads.wait .pad { cursor: default; }
+  #end { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; text-align: center; background: rgba(20,10,50,.8); }
+  #end[hidden] { display: none; }
+  #end .big { font-size: 64px; }
+  #end h2 { margin: 0 0 4px; font-size: 32px; } #end p { font-size: 22px; margin: 0 0 18px; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="hud"><span id="score">⭐ 0</span><span id="lives"></span></div>
+  <div id="msg"></div>
+  <div id="pads" class="wait"></div>
+  <div id="end" hidden><div><div class="big">🎵</div><h2>Goed gedaan!</h2><p id="res"></p><button class="btn" id="again">Nog een keer</button></div></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade;
+  const bar = A.header('Doe mij na');
+  const PADS = [
+    { c: '#ff4d5e', e: '🍓', s: 0 }, { c: '#2d8bff', e: '🐳', s: 4 }, { c: '#ffd21f', e: '🐥', s: 7 },
+    { c: '#2fbf4f', e: '🐸', s: 9 }, { c: '#a24bff', e: '🦄', s: 12 }, { c: '#ff8a1f', e: '🦊', s: 16 },
+  ];
+  // n = pads, speed = ms per note, lives = mistakes allowed (Infinity: a mistake just replays the tune)
+  const LEVELS = [
+    { n: 4, speed: 750, lives: Infinity },
+    { n: 4, speed: 520, lives: 3 },
+    { n: 6, speed: 380, lives: 1 },
+  ];
+  const LVL = { key: 'simon', levels: ['Rustig, oefenen mag', '4 knoppen, 3 levens', '6 knoppen, snel!'] };
+  const padsEl = document.getElementById('pads'), msg = document.getElementById('msg'), scoreEl = document.getElementById('score'), livesEl = document.getElementById('lives');
+  let L = LEVELS[0], diff = 0, seq = [], idx = 0, lives = 0, score = 0, listening = false, gen = 0, padEls = [];
+
+  function tone(p, dur) {
+    const t = A.now(), f = A.hz(PADS[p].s, 261.63);
+    A.osc('triangle', f, 0, t, dur, 0.45); A.osc('sine', f * 2, 0, t, dur * 0.8, 0.12);
+  }
+  function light(p, dur) {
+    const el = padEls[p]; if (!el) return;
+    el.classList.add('lit'); tone(p, dur / 1000);
+    setTimeout(() => el.classList.remove('lit'), dur * 0.85);
+  }
+  function layout() {
+    const land = innerWidth > innerHeight, n = L.n;
+    const c = n === 4 ? 2 : land ? 3 : 2, r = Math.ceil(n / c);
+    padsEl.style.setProperty('--c', c); padsEl.style.setProperty('--r', r);
+  }
+  function build() {
+    padsEl.innerHTML = ''; padEls = [];
+    for (let i = 0; i < L.n; i++) {
+      const b = document.createElement('button'); b.className = 'pad'; b.style.setProperty('--pc', PADS[i].c); b.dataset.i = i;
+      b.innerHTML = `<span>${PADS[i].e}</span>`; b.setAttribute('aria-label', 'Knop ' + (i + 1));
+      padsEl.appendChild(b); padEls.push(b);
+    }
+    layout();
+  }
+  function hud() {
+    scoreEl.textContent = '⭐ ' + score;
+    livesEl.textContent = L.lives === Infinity || L.lives === 1 ? '' : '❤️'.repeat(Math.max(0, lives)) + '🤍'.repeat(Math.max(0, L.lives - lives));
+  }
+  function showSeq(delay = 600) {
+    listening = false; padsEl.classList.add('wait'); idx = 0; msg.textContent = 'Kijk en luister… 👀';
+    const g = gen;
+    seq.forEach((p, i) => setTimeout(() => { if (g === gen) light(p, L.speed * 0.8); }, delay + i * L.speed));
+    setTimeout(() => {
+      if (g !== gen) return;
+      listening = true; padsEl.classList.remove('wait'); msg.textContent = 'Jouw beurt! 👆';
+    }, delay + seq.length * L.speed);
+  }
+  function nextRound() { seq.push((Math.random() * L.n) | 0); showSeq(); }
+
+  padsEl.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('.pad'); if (!b) return;
+    const p = +b.dataset.i;
+    if (!listening) return;
+    light(p, 300);
+    if (p === seq[idx]) {
+      idx++;
+      if (idx === seq.length) {
+        listening = false; padsEl.classList.add('wait'); score = seq.length; hud();
+        const r = b.getBoundingClientRect(); A.burst(r.x + r.width / 2, r.y + r.height / 2, ['⭐', '🎵', '✨'], 6);
+        msg.textContent = A.rand(['Goed zo! 🎉', 'Super! ⭐', 'Knap! 👏', 'Ja! 🎵']);
+        const g = gen;
+        setTimeout(() => { if (g !== gen) return; if (score % 5 === 0) { A.confetti(28); A.play('win'); } else A.play('ding'); }, 350);
+        setTimeout(() => { if (g === gen) nextRound(); }, score % 5 === 0 ? 1700 : 1100);
+      }
+      return;
+    }
+    // mistake
+    listening = false; padsEl.classList.add('wait'); b.classList.add('shake'); setTimeout(() => b.classList.remove('shake'), 400);
+    setTimeout(() => A.play('wrong'), 200);
+    lives--; hud();
+    if (lives > 0) { msg.textContent = L.lives === Infinity ? 'Bijna! Kijk nog eens 👀' : 'Oei! Nog een keer 💪'; showSeq(1300); }
+    else finish();
+  });
+
+  function finish() {
+    const g = gen;
+    const key = 'simon-best-' + diff, best = +(A.ls.get(key) || 0), isBest = score > best; if (isBest) A.ls.set(key, score);
+    msg.textContent = 'Oei!';
+    setTimeout(() => {
+      if (g !== gen) return;
+      document.getElementById('res').textContent = `Je onthield ${score} ${score === 1 ? 'noot' : 'noten'}! ${isBest ? '🏆 Nieuw record!' : '(record: ' + best + ')'}`;
+      document.getElementById('end').hidden = false; A.play('win'); if (isBest && score > 2) A.confetti();
+    }, 700);
+  }
+  function startGame() {
+    gen++; document.getElementById('end').hidden = true;
+    seq = []; score = 0; lives = L.lives; build(); hud(); nextRound();
+  }
+  function setDiff(d) { diff = d; L = LEVELS[d]; startGame(); }
+  document.getElementById('again').addEventListener('click', () => { A.play('tap'); startGame(); });
+  addEventListener('resize', layout);
+  A.levelButton(bar, LVL, setDiff);
+  build();
+  A.start({ emoji: '🎵', title: 'Doe mij na', hint: 'Kijk welke knoppen oplichten en tik ze daarna in dezelfde volgorde!', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

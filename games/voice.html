@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Gekke stemmen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { display: flex; flex-direction: column; align-items: center; padding: 0 14px 14px; gap: 10px; }
+  #face { font-size: min(22vh, 30vw, 130px); line-height: 1.1; transition: transform .06s; filter: drop-shadow(0 6px 4px rgba(0,0,0,.25)); margin-top: 4px; }
+  #msg { font-size: 20px; font-weight: 800; text-align: center; min-height: 28px; padding: 0 10px; }
+  #rec {
+    position: relative; width: min(30vw, 22vh, 130px); aspect-ratio: 1; border-radius: 50%; font-size: min(12vw, 9vh, 56px);
+    background: conic-gradient(#fff calc(var(--p, 0) * 1turn), rgba(255,255,255,.25) 0); padding: 7px; flex: 0 0 auto;
+  }
+  #rec span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: #ff4d5e; box-shadow: inset 0 -8px 0 rgba(0,0,0,.18); }
+  #rec.on span { background: #c81e33; animation: beat .8s infinite; }
+  @keyframes beat { 50% { scale: .92; } }
+  #meter { width: min(70vw, 300px); height: 14px; border-radius: 7px; background: rgba(0,0,0,.25); overflow: hidden; }
+  #meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2fbf4f, #ffd21f, #ff4d5e); transition: width .05s; }
+  #fx { flex: 1; min-height: 0; width: 100%; max-width: 560px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 96px); gap: 10px; align-content: start; }
+  #fx button {
+    border-radius: 20px; background: #fff; color: #4a2a7a; font-weight: 900; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    box-shadow: inset 0 -5px 0 rgba(0,0,0,.12), 0 5px 0 rgba(0,0,0,.28); min-height: 70px;
+  }
+  #fx button i { font-style: normal; font-size: 34px; line-height: 1.1; }
+  #fx button:disabled { opacity: .4; }
+  #fx button.play { background: #ffd23f; }
+  @media (orientation: landscape) {
+    .stage { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto 1fr; column-gap: 20px; align-items: center; justify-items: center; }
+    #face { grid-column: 1; grid-row: 1 / 3; font-size: min(28vh, 110px); }
+    #rec { grid-column: 1; grid-row: 3 / 5; align-self: start; width: min(26vh, 110px); }
+    #msg { grid-column: 2; grid-row: 1; } #meter { grid-column: 2; grid-row: 2; }
+    #fx { grid-column: 2; grid-row: 3 / 5; align-self: stretch; grid-auto-rows: minmax(0, 84px); }
+  }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage">
+  <div id="face">🙂</div>
+  <div id="msg">Tik op de microfoon en zeg iets!</div>
+  <div id="meter"><i></i></div>
+  <button id="rec" aria-label="Opnemen"><span>🎤</span></button>
+  <div id="fx"></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, MAX = 5;
+  A.header('Gekke stemmen');
+  const faceEl = document.getElementById('face'), msg = document.getElementById('msg'), recBtn = document.getElementById('rec'), meterI = document.querySelector('#meter i'), fxEl = document.getElementById('fx');
+  let ac, out, analyser, clip = null, reversed = null, recording = false, rec = null, playing = null;
+
+  // our own AudioContext: the shared one is not reachable from here, and we need mic input + buffers anyway
+  function audio() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext; ac = new AC();
+      out = ac.createGain(); out.gain.value = 1; analyser = ac.createAnalyser(); analyser.fftSize = 512;
+      out.connect(analyser); analyser.connect(ac.destination);
+    }
+    if (ac.state !== 'running') ac.resume();
+    return ac;
+  }
+
+  /* ---------- effects: each one builds its own little sound chain ---------- */
+  const FX = [
+    { e: '🙂', n: 'Gewoon', f: (s) => s },
+    { e: '🐿️', n: 'Eekhoorn', f: (s) => { s.playbackRate.value = 1.75; return s; } },
+    { e: '👹', n: 'Monster', f: (s) => { s.playbackRate.value = 0.62; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; s.connect(lp); return lp; } },
+    { e: '🤖', n: 'Robot', f: (s, t) => { // ring modulation: multiply the voice by a fast sine wave
+      const g = ac.createGain(); g.gain.value = 0; const o = ac.createOscillator(); o.frequency.value = 55; o.connect(g.gain); o.start(t); o.stop(t + s.buffer.duration + 0.1);
+      const boost = ac.createGain(); boost.gain.value = 1.6; s.connect(g); g.connect(boost); return boost; } },
+    { e: '🏔️', n: 'Echo', f: (s) => {
+      const mix = ac.createGain(), d = ac.createDelay(1), fb = ac.createGain(); d.delayTime.value = 0.28; fb.gain.value = 0.5;
+      s.connect(mix); s.connect(d); d.connect(fb); fb.connect(d); d.connect(mix); return mix; }, tail: 2 },
+    { e: '👽', n: 'Wiebel', f: (s, t) => { // wobbly alien: wiggle the playback speed
+      s.playbackRate.value = 1.2; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 7; g.gain.value = 0.25; o.connect(g); g.connect(s.playbackRate); o.start(t); o.stop(t + s.buffer.duration * 1.5); return s; } },
+    { e: '⏪', n: 'Achteruit', rev: true, f: (s) => s },
+    { e: '🎈', n: 'Ballon', f: (s) => { s.playbackRate.value = 2.4; const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500; s.connect(hp); return hp; } },
+  ];
+  FX.forEach((F, i) => {
+    const b = document.createElement('button'); b.innerHTML = `<i>${F.e}</i>${F.n}`; b.disabled = true;
+    b.addEventListener('click', () => playFx(i, b)); fxEl.appendChild(b);
+  });
+  const setFx = (on) => [...fxEl.children].forEach((b) => { b.disabled = !on; });
+
+  function stopPlaying() { if (playing) { try { playing.src.stop(); } catch (e) {} playing.btn.classList.remove('play'); playing = null; } }
+  function playFx(i, btn) {
+    if (!clip || recording) return;
+    if (A.muted) { msg.textContent = 'Het geluid staat uit 🔇'; return; }
+    audio(); stopPlaying();
+    const F = FX[i], t = ac.currentTime + 0.02, s = ac.createBufferSource();
+    s.buffer = F.rev ? reversed : clip;
+    const node = F.f(s, t); node.connect(out); s.start(t);
+    playing = { src: s, btn }; btn.classList.add('play'); faceEl.textContent = F.e; msg.textContent = F.n + '!';
+    s.onended = () => { if (playing && playing.src === s) { btn.classList.remove('play'); playing = null; } };
+  }
+
+  /* ---------- recording raw sound through Web Audio (works on iPhone too) ---------- */
+  async function startRec() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'Opnemen lukt niet op dit toestel 😕'; return; }
+    audio(); stopPlaying();
+    try { navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
+    catch (e) {
+      msg.textContent = e && e.name === 'NotAllowedError' ? 'Oei! De microfoon mag niet aan. Vraag papa of mama om hulp. 🎤' : 'Ik vind geen microfoon 😕';
+      try { navigator.audioSession.type = 'playback'; } catch (er) {}
+      return;
+    }
+    if (ac.state !== 'running') await ac.resume();
+    const srcNode = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(4096, 1, 1), mute = ac.createGain(); mute.gain.value = 0;
+    const chunks = [], t0 = performance.now();
+    proc.onaudioprocess = (ev) => {
+      if (!recording) return;
+      const d = ev.inputBuffer.getChannelData(0); chunks.push(new Float32Array(d));
+      let sum = 0; for (let i = 0; i < d.length; i += 4) sum += d[i] * d[i];
+      const lvl = Math.min(1, Math.sqrt(sum / (d.length / 4)) * 6); meterI.style.width = (lvl * 100) + '%'; faceEl.style.transform = `scale(${1 + lvl * 0.3})`;
+    };
+    srcNode.connect(proc); proc.connect(mute); mute.connect(ac.destination);
+    rec = { stream, srcNode, proc, mute, chunks, t0 }; recording = true;
+    recBtn.classList.add('on'); recBtn.querySelector('span').textContent = '⏹️'; faceEl.textContent = '😮'; msg.textContent = 'Ik luister… praat maar!'; setFx(false);
+    tick();
+  }
+  function tick() {
+    if (!recording) return;
+    const p = (performance.now() - rec.t0) / 1000 / MAX; recBtn.style.setProperty('--p', Math.min(1, p));
+    if (p >= 1) stopRec(); else requestAnimationFrame(tick);
+  }
+  function stopRec() {
+    if (!recording) return; recording = false;
+    const { stream, srcNode, proc, mute, chunks } = rec; rec = null;
+    try { srcNode.disconnect(); proc.disconnect(); mute.disconnect(); } catch (e) {}
+    stream.getTracks().forEach((t) => t.stop());
+    try { navigator.audioSession.type = 'playback'; } catch (e) {}
+    recBtn.classList.remove('on'); recBtn.querySelector('span').textContent = '🎤'; recBtn.style.setProperty('--p', 0); meterI.style.width = '0'; faceEl.style.transform = '';
+    // glue the pieces together, cut the silence off both ends and make it nice and loud
+    const n = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n); let o = 0; chunks.forEach((c) => { all.set(c, o); o += c.length; });
+    let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(all[i]));
+    const th = Math.max(0.02, peak * 0.08); let a = 0, b = n - 1;
+    while (a < n && Math.abs(all[a]) < th) a++; while (b > a && Math.abs(all[b]) < th) b--;
+    const pad = Math.floor(ac.sampleRate * 0.05); a = Math.max(0, a - pad); b = Math.min(n - 1, b + pad);
+    if (peak < 0.01 || b - a < ac.sampleRate * 0.15) { faceEl.textContent = '🤔'; msg.textContent = 'Ik hoorde niks. Probeer nog eens, wat harder!'; setFx(!!clip); return; }
+    const len = b - a + 1, gain = Math.min(8, 0.9 / peak);
+    clip = ac.createBuffer(1, len, ac.sampleRate); reversed = ac.createBuffer(1, len, ac.sampleRate);
+    const cd = clip.getChannelData(0), rd = reversed.getChannelData(0), fade = Math.min(400, len >> 2);
+    for (let i = 0; i < len; i++) { let v = all[a + i] * gain; if (i < fade) v *= i / fade; if (len - i < fade) v *= (len - i) / fade; cd[i] = v; rd[len - 1 - i] = v; }
+    setFx(true); faceEl.textContent = '😄'; msg.textContent = 'Kies een gekke stem!'; A.play('ding');
+    setTimeout(() => playFx(1, fxEl.children[1]), 500);
+  }
+  recBtn.addEventListener('click', () => { A.wake(); if (recording) stopRec(); else startRec(); });
+
+  // make the face bounce along with the sound while it plays
+  const lvlBuf = new Uint8Array(256);
+  (function bounce() {
+    if (analyser && playing) {
+      analyser.getByteTimeDomainData(lvlBuf); let m = 0; for (const v of lvlBuf) m = Math.max(m, Math.abs(v - 128));
+      faceEl.style.transform = `scale(${1 + m / 128 * 0.5}) rotate(${(m / 128) * 12 * Math.sin(performance.now() / 90)}deg)`;
+    } else if (!recording) faceEl.style.transform = '';
+    requestAnimationFrame(bounce);
+  })();
+  document.addEventListener('visibilitychange', () => { if (document.hidden && recording) stopRec(); });
+
+  A.start({ emoji: '🎤', title: 'Gekke stemmen', hint: 'Neem je stem op en laat hem klinken als een eekhoorn, monster of robot!' }, audio);
+})();
+</script>
+</body>
+</html>

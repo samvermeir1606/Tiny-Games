@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Dieren voeren</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  body { background: linear-gradient(180deg, #8fd3ff 0 40%, #7bd35f 40% 100%) fixed; }
+  .stage { display: flex; flex-direction: column; gap: 10px; padding: 0 12px 14px; }
+  #msg { text-align: center; font-weight: 900; font-size: 20px; min-height: 28px; text-shadow: 0 2px 4px rgba(0,0,0,.35); }
+  #zoo { flex: 1.25; min-height: 0; display: grid; gap: 8px; grid-template-columns: repeat(var(--c), 1fr); grid-auto-rows: 1fr; }
+  .pet { position: relative; container-type: size; border-radius: 26px; background: rgba(255,255,255,.28); box-shadow: inset 0 -6px 0 rgba(0,0,0,.08); padding: 0; transition: background .3s; }
+  .pet.target { background: rgba(255,255,255,.6); }
+  .pet.full { background: rgba(185,246,185,.75); }
+  .pet .face { position: absolute; left: 0; right: 0; bottom: 6%; text-align: center; font-size: min(52cqw, 50cqh); line-height: 1; }
+  .pet .bub {
+    position: absolute; top: 5%; right: 5%; min-width: 34cqmin; height: 34cqmin; padding: 0 6cqmin; border-radius: 20cqmin; background: #fff; color: #4a2a7a;
+    display: flex; align-items: center; justify-content: center; gap: 2cqmin; font-weight: 900; font-size: 18cqmin; box-shadow: 0 3px 0 rgba(0,0,0,.18);
+  }
+  .pet .bub::after { content: ''; position: absolute; left: 6cqmin; bottom: -5cqmin; width: 8cqmin; height: 8cqmin; border-radius: 50%; background: #fff; }
+  .pet .bub:empty { display: none; }
+  .pet.munch .face { animation: munch .5s; }
+  @keyframes munch { 25% { scale: 1.15 .85; } 50% { scale: .9 1.1; } 75% { scale: 1.1 .9; } }
+  .pet.no .face { animation: no .5s; }
+  @keyframes no { 20% { rotate: -14deg; } 40% { rotate: 12deg; } 60% { rotate: -9deg; } 80% { rotate: 6deg; } }
+  .pet.full .face { animation: happy 1s infinite; }
+  @keyframes happy { 50% { translate: 0 -6%; } }
+  #tray {
+    flex: 1; min-height: 0; border-radius: 26px; background: #b07a45; box-shadow: inset 0 0 0 6px #8a5a2b, 0 5px 0 rgba(0,0,0,.25);
+    padding: 10px; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 6px;
+  }
+  .food { width: var(--f); height: var(--f); font-size: calc(var(--f) * .72); line-height: 1; display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.18); padding: 0; transition: opacity .2s, transform .2s; }
+  .food.dragging { opacity: .25; }
+  .food.gone { transform: scale(0); opacity: 0; pointer-events: none; }
+  #fly { position: fixed; z-index: 40; pointer-events: none; transform: translate(-50%, -60%) scale(1.25); line-height: 1; filter: drop-shadow(0 6px 4px rgba(0,0,0,.3)); }
+  #fly.back { transition: left .25s, top .25s; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="msg"></div>
+  <div id="zoo"></div>
+  <div id="tray"></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade;
+  const bar = A.header('Dieren voeren');
+  const zoo = document.getElementById('zoo'), tray = document.getElementById('tray'), msg = document.getElementById('msg');
+  const ANIMALS = [
+    { e: '🐰', n: 'het konijn', f: '🥕', one: 'een wortel', many: 'wortels' },
+    { e: '🐵', n: 'het aapje', f: '🍌', one: 'een banaan', many: 'bananen' },
+    { e: '🐶', n: 'de hond', f: '🦴', one: 'een bot', many: 'botten' },
+    { e: '🐭', n: 'de muis', f: '🧀', one: 'kaas', many: 'stukjes kaas' },
+    { e: '🐼', n: 'de panda', f: '🎋', one: 'bamboe', many: 'stukken bamboe' },
+    { e: '🐻', n: 'de beer', f: '🍯', one: 'honing', many: 'potjes honing' },
+    { e: '🐱', n: 'de poes', f: '🐟', one: 'een visje', many: 'visjes' },
+    { e: '🐔', n: 'de kip', f: '🌽', one: 'maïs', many: 'maïskolven' },
+    { e: '🐴', n: 'het paard', f: '🍎', one: 'een appel', many: 'appels' },
+    { e: '🐿️', n: 'de eekhoorn', f: '🌰', one: 'een nootje', many: 'nootjes' },
+  ];
+  const NUM = ['', 'een', 'twee', 'drie'];
+  // n = animals, bubble = show the wanted food, counts = max portions per animal, extra = foods nobody wants
+  const LEVELS = [
+    { n: 2, bubble: true, counts: 1, extra: 0 },
+    { n: [3, 4], bubble: false, counts: 1, extra: 0 },
+    { n: [5, 6], bubble: false, counts: 3, extra: 2 },
+  ];
+  const LVL = { key: 'feed', levels: ['2 dieren, ze laten zien wat ze willen', '3 of 4 hongerige dieren', '6 dieren die tellen'] };
+  let L = LEVELS[0], pets = [], foods = [], locked = true, nextT;
+
+  function munch() { const t = A.now(); [0, 0.13, 0.26].forEach((d) => { A.noise(t + d, 0.07, 0.45, 'lowpass', 900); A.osc('sine', 180, 120, t + d, 0.07, 0.3); }); }
+  function bah() { const t = A.now(); A.osc('sawtooth', 300, 150, t, 0.35, 0.25); }
+  const want = (p) => p.need === 1 ? p.a.one : `${NUM[p.need]} ${p.a.many}`;
+  const ask = (p) => p.need > 0 ? `Ik wil ${want(p)}!` : 'Ik zit vol!';
+
+  function paintPet(p) {
+    const bub = p.el.querySelector('.bub');
+    if (p.need <= 0) bub.textContent = '💖';
+    else if (L.counts > 1) bub.textContent = p.need; // hard: only how many, you have to know the food
+    else bub.textContent = L.bubble ? p.a.f : '';
+    p.el.classList.toggle('full', p.need <= 0);
+  }
+
+  function sizeFood() {
+    const r = tray.getBoundingClientRect(), n = foods.length || 1, w = r.width - 20, h = r.height - 20;
+    let best = 40;
+    for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), s = Math.min(w / cols, h / rows) - 6; if (s > best) best = s; }
+    tray.style.setProperty('--f', Math.min(110, best) + 'px');
+    const landscape = innerWidth > innerHeight;
+    zoo.style.setProperty('--c', landscape ? pets.length : pets.length <= 2 ? 2 : pets.length <= 4 ? 2 : 3);
+  }
+
+  function newRound() {
+    clearTimeout(nextT);
+    const n = Array.isArray(L.n) ? L.n[Math.random() * L.n.length | 0] : L.n;
+    const pick = A.shuffle(ANIMALS), chosen = pick.slice(0, n), others = pick.slice(n);
+    zoo.innerHTML = ''; tray.innerHTML = '';
+    let total = 0;
+    pets = chosen.map((a) => {
+      const need = L.counts > 1 ? 1 + (Math.random() * L.counts | 0) : 1; total += need;
+      const el = document.createElement('button'); el.className = 'pet'; el.setAttribute('aria-label', a.n);
+      el.innerHTML = `<div class="bub"></div><div class="face">${a.e}</div>`;
+      const p = { a, need, el }; el.addEventListener('click', () => { A.say(ask(p)); el.classList.remove('munch'); void el.offsetWidth; el.classList.add('munch'); });
+      zoo.appendChild(el); paintPet(p); return p;
+    });
+    let list = [];
+    pets.forEach((p) => { for (let i = 0; i < p.need; i++) list.push(p.a.f); });
+    others.slice(0, L.extra).forEach((a) => list.push(a.f));
+    foods = A.shuffle(list).map((f) => {
+      const el = document.createElement('button'); el.className = 'food'; el.textContent = f; tray.appendChild(el);
+      const o = { f, el }; el.addEventListener('pointerdown', (e) => grab(e, o)); return o;
+    });
+    sizeFood(); locked = false;
+    msg.textContent = 'Sleep het eten naar het juiste dier!';
+    setTimeout(() => A.say(L.counts > 1 ? 'Geef elk dier genoeg eten! Tik op een dier om te horen wat het wil.' : 'Geef de dieren hun eten!'), 300);
+  }
+
+  function petAt(x, y) {
+    let best = null, bd = Infinity;
+    pets.forEach((p) => {
+      const r = p.el.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2, d = Math.hypot(x - cx, y - cy);
+      if (d < Math.max(r.width, r.height) * 0.75 && d < bd) { bd = d; best = p; }
+    });
+    return best;
+  }
+  function grab(e, o) {
+    if (locked || o.el.classList.contains('gone')) return;
+    e.preventDefault(); o.el.setPointerCapture(e.pointerId); A.play('tap');
+    const fly = document.createElement('div'); fly.id = 'fly'; fly.textContent = o.f;
+    const fr = o.el.getBoundingClientRect(); fly.style.fontSize = fr.width * 0.8 + 'px';
+    const move = (ev) => {
+      fly.style.left = ev.clientX + 'px'; fly.style.top = ev.clientY + 'px';
+      const p = petAt(ev.clientX, ev.clientY); pets.forEach((q) => q.el.classList.toggle('target', q === p));
+    };
+    move(e); document.body.appendChild(fly); o.el.classList.add('dragging');
+    const up = (ev) => {
+      o.el.removeEventListener('pointermove', move); o.el.removeEventListener('pointerup', up); o.el.removeEventListener('pointercancel', up);
+      pets.forEach((q) => q.el.classList.remove('target'));
+      const p = ev.type === 'pointerup' ? petAt(ev.clientX, ev.clientY) : null;
+      if (p && p.a.f === o.f && p.need > 0) { fly.remove(); feed(p, o); return; }
+      if (p) refuse(p);
+      fly.classList.add('back'); fly.style.left = fr.x + fr.width / 2 + 'px'; fly.style.top = fr.y + fr.height / 2 + 'px';
+      setTimeout(() => { fly.remove(); o.el.classList.remove('dragging'); }, 260);
+    };
+    o.el.addEventListener('pointermove', move); o.el.addEventListener('pointerup', up); o.el.addEventListener('pointercancel', up);
+  }
+  function feed(p, o) {
+    o.el.classList.remove('dragging'); o.el.classList.add('gone');
+    p.need--; munch(); p.el.classList.remove('munch', 'no'); void p.el.offsetWidth; p.el.classList.add('munch');
+    const r = p.el.getBoundingClientRect(); A.burst(r.x + r.width / 2, r.y + r.height / 2, ['💖', '⭐', '✨', '😋'], 6);
+    paintPet(p);
+    if (p.need <= 0) { setTimeout(() => A.play('ding'), 350); msg.textContent = `Mmm! ${p.a.e} is vol! 💖`; }
+    else { msg.textContent = `Nog ${p.need}!`; A.say(`Nog ${NUM[p.need]}!`); }
+    if (pets.every((q) => q.need <= 0)) {
+      locked = true; msg.textContent = 'Alle dieren hebben gegeten! 🎉';
+      setTimeout(() => { A.play('win'); A.confetti(); A.say('Goed gedaan! Alle dieren hebben gegeten!'); }, 600);
+      nextT = setTimeout(newRound, 3400);
+    }
+  }
+  function refuse(p) {
+    p.el.classList.remove('munch', 'no'); void p.el.offsetWidth; p.el.classList.add('no'); bah(); A.play('wrong');
+    msg.textContent = p.need > 0 ? `Bah! ${ask(p)}` : 'Ik zit al vol!';
+    A.say(p.need > 0 ? `Bah! ${L.bubble ? '' : ask(p)}` : 'Ik zit al vol!');
+  }
+  addEventListener('resize', () => { if (pets.length) sizeFood(); });
+
+  const setDiff = (d) => { L = LEVELS[d]; newRound(); };
+  A.levelButton(bar, LVL, setDiff);
+  A.start({ emoji: '🥕', title: 'Dieren voeren', hint: 'De dieren hebben honger! Sleep het juiste eten naar elk dier.', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

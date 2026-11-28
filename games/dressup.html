@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Aankleden</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { display: grid; grid-template-rows: auto 1fr auto auto; gap: 8px; padding: 0 12px 12px; }
+  #scenes { display: flex; gap: 8px; justify-content: center; }
+  #scenes button { flex: 1; max-width: 150px; border-radius: 18px; padding: 8px 6px; background: rgba(255,255,255,.18); font-weight: 900; font-size: 15px; white-space: nowrap; }
+  #scenes button.on { background: #ffd23f; color: #4a2a7a; box-shadow: 0 4px 0 #c9971a; }
+  #board { position: relative; min-height: 0; border-radius: 26px; background: radial-gradient(circle at 50% 45%, rgba(255,255,255,.28), rgba(255,255,255,.08) 70%); overflow: hidden; transition: box-shadow .3s; }
+  #board.snap { box-shadow: 0 0 0 8px #ffd23f inset, 0 0 30px #ffd23f; }
+  .layer { position: absolute; inset: 0; }
+  .layer[hidden] { display: none; }
+  .base { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); pointer-events: none; }
+  .char { font-size: var(--u); line-height: 1; filter: drop-shadow(0 6px 4px rgba(0,0,0,.25)); transition: transform .25s; }
+  .char.bump { animation: bump .35s; }
+  @keyframes bump { 50% { transform: translate(-50%, -50%) scale(1.12); } }
+  .arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 3; width: 52px; height: 52px; font-size: 26px; }
+  .arrow.l { left: 8px; } .arrow.r { right: 8px; }
+  .cake { width: calc(var(--u) * 1.3); height: calc(var(--u) * 1.05); }
+  .cake i { position: absolute; display: block; }
+  .cake .plate { left: -8%; right: -8%; bottom: 0; height: 18%; border-radius: 50%; background: #e8e8f4; box-shadow: 0 6px 0 rgba(0,0,0,.2); }
+  .cake .l1 { left: 0; right: 0; bottom: 8%; height: 46%; border-radius: 18px 18px 26px 26px; background: linear-gradient(#ff8fc0 0 22%, #fff 22% 30%, #c76b3a 30%); box-shadow: inset 0 -10px 0 rgba(0,0,0,.12); }
+  .cake .l2 { left: 16%; right: 16%; bottom: 50%; height: 38%; border-radius: 16px 16px 20px 20px; background: linear-gradient(#fff2a8 0 25%, #fff 25% 33%, #ff9ccb 33%); box-shadow: inset 0 -8px 0 rgba(0,0,0,.12); }
+  .pizza { width: calc(var(--u) * 1.3); aspect-ratio: 1; border-radius: 50%; box-shadow: 0 8px 0 rgba(0,0,0,.25);
+    background: radial-gradient(circle at 35% 40%, #fff3b0 0 7%, transparent 8%), radial-gradient(circle at 62% 64%, #fff3b0 0 6%, transparent 7%), radial-gradient(circle at 66% 32%, #fff3b0 0 5%, transparent 6%),
+      radial-gradient(circle, #ffd25e 0 60%, #e2442b 60% 68%, #d9934a 68% 100%); }
+  .item { position: absolute; transform: translate(-50%, -50%) scale(var(--s, 1)); font-size: calc(var(--u) * .36); line-height: 1; z-index: 2; cursor: grab; filter: drop-shadow(0 3px 2px rgba(0,0,0,.25)); transition: scale .15s; }
+  .item.held { scale: 1.15; filter: drop-shadow(0 10px 6px rgba(0,0,0,.35)); transition: none; }
+  .item.poof { animation: poof .3s forwards; }
+  @keyframes poof { to { opacity: 0; scale: 0.2; } }
+  #cats { display: flex; gap: 8px; justify-content: center; }
+  #cats button { width: 54px; height: 46px; border-radius: 16px; background: rgba(255,255,255,.15); font-size: 26px; }
+  #cats button.on { background: rgba(255,255,255,.45); }
+  #tray { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  #tray button { aspect-ratio: 1.25; max-height: 74px; border-radius: 18px; background: #fff; font-size: 38px; box-shadow: inset 0 -5px 0 rgba(0,0,0,.1), 0 4px 0 rgba(0,0,0,.25); }
+  #flash { position: fixed; inset: 0; background: #fff; z-index: 70; pointer-events: none; opacity: 0; }
+  #flash.go { animation: flash .5s; }
+  @keyframes flash { 0% { opacity: .95; } 100% { opacity: 0; } }
+  @media (orientation: landscape) {
+    .stage { grid-template-columns: 1fr minmax(240px, 38%); grid-template-rows: auto auto 1fr; grid-template-areas: "b s" "b c" "b t"; }
+    #board { grid-area: b; } #scenes { grid-area: s; } #cats { grid-area: c; } #tray { grid-area: t; align-content: start; }
+    #tray button { max-height: 64px; font-size: 32px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="scenes"></div>
+  <div id="board"></div>
+  <div id="cats"></div>
+  <div id="tray"></div>
+</div></div>
+<div id="flash"></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade;
+  A.header('Aankleden', { extra: '<button class="ib" id="reset" aria-label="Alles weghalen">🔄</button><button class="ib" id="snap" aria-label="Klaar!">📸</button>' });
+  const board = document.getElementById('board'), tray = document.getElementById('tray'), catsEl = document.getElementById('cats'), scenesEl = document.getElementById('scenes');
+  const CHARS = ['🐻', '🐰', '🐱', '🐶', '🐼', '🐸', '🦄', '🐵', '🐷', '🐧'];
+  const SCENES = [
+    { id: 'dress', e: '🐻', n: 'Dieren', cats: [
+      ['🎩', ['🎩', '👑', '🧢', '👒', '🎓', '⛑️', '🎀', '🪖']],
+      ['👓', ['👓', '🕶️', '🥽', '💋', '🌸', '🦋', '⭐', '❤️']],
+      ['👗', ['🧣', '👔', '👗', '👕', '🎽', '👘', '🦺', '🥋']],
+      ['👟', ['👟', '👠', '👢', '🥾', '🩴', '🩰', '🧦', '🛼']],
+      ['🎈', ['🎈', '☂️', '🪄', '🎒', '👜', '🧸', '🍦', '🌻']],
+    ] },
+    { id: 'cake', e: '🎂', n: 'Taart', cats: [
+      ['🍓', ['🍓', '🍒', '🫐', '🍌', '🥝', '🍑', '🍇', '🍊']],
+      ['🍬', ['🍬', '🍭', '🍫', '🍩', '🧁', '🍪', '🍡', '🍥']],
+      ['🕯️', ['🕯️', '⭐', '🌸', '🎉', '🎈', '💖', '✨', '🦄']],
+    ] },
+    { id: 'pizza', e: '🍕', n: 'Pizza', cats: [
+      ['🍅', ['🍅', '🍄', '🫒', '🌶️', '🫑', '🌽', '🥦', '🧅']],
+      ['🧀', ['🧀', '🥓', '🍍', '🍖', '🥚', '🦐', '🐟', '🌿']],
+      ['🤪', ['🍓', '🍫', '🍬', '🐙', '🦆', '💎', '🍌', '🍦']],
+    ] },
+  ];
+  const SIZES = [1, 1.5, 2, 0.7];
+  let scene = 0, cat = 0, charI = 0, z = 10;
+  const layers = {};
+
+  // one layer per scene so every scene keeps its own decorations
+  SCENES.forEach((S) => {
+    const L = document.createElement('div'); L.className = 'layer'; L.hidden = true;
+    if (S.id === 'dress') {
+      L.innerHTML = '<div class="base char" id="char"></div><button class="ib arrow l" data-d="-1" aria-label="Vorig dier">◀</button><button class="ib arrow r" data-d="1" aria-label="Volgend dier">▶</button>';
+    } else if (S.id === 'cake') L.innerHTML = '<div class="base cake"><i class="plate"></i><i class="l1"></i><i class="l2"></i></div>';
+    else L.innerHTML = '<div class="base pizza"></div>';
+    board.appendChild(L); layers[S.id] = L;
+    const b = document.createElement('button'); b.textContent = `${S.e} ${S.n}`;
+    b.addEventListener('click', () => { A.play('tap'); setScene(SCENES.indexOf(S)); });
+    scenesEl.appendChild(b);
+  });
+  const charEl = document.getElementById('char');
+  function setChar(d) {
+    charI = (charI + d + CHARS.length) % CHARS.length; charEl.textContent = CHARS[charI];
+    charEl.classList.remove('bump'); void charEl.offsetWidth; charEl.classList.add('bump');
+  }
+  layers.dress.querySelectorAll('.arrow').forEach((b) => b.addEventListener('click', () => { A.play('boing'); setChar(+b.dataset.d); }));
+  setChar(0);
+
+  function setScene(i) {
+    scene = i; cat = 0;
+    [...scenesEl.children].forEach((b, k) => b.classList.toggle('on', k === i));
+    SCENES.forEach((S, k) => { layers[S.id].hidden = k !== i; });
+    drawCats();
+  }
+  function drawCats() {
+    const S = SCENES[scene]; catsEl.innerHTML = '';
+    S.cats.forEach(([e], k) => {
+      const b = document.createElement('button'); b.textContent = e; b.className = k === cat ? 'on' : '';
+      b.addEventListener('click', () => { A.play('tap'); cat = k; drawCats(); }); catsEl.appendChild(b);
+    });
+    tray.innerHTML = '';
+    S.cats[cat][1].forEach((e) => { const b = document.createElement('button'); b.textContent = e; b.dataset.e = e; tray.appendChild(b); });
+  }
+
+  function resize() { const r = board.getBoundingClientRect(); board.style.setProperty('--u', Math.min(r.width, r.height) * 0.6 + 'px'); }
+  addEventListener('resize', resize);
+
+  /* ---------- dragging ---------- */
+  const drags = new Map();
+  function place(el, x, y) { // x, y in page pixels -> percent of board
+    const r = board.getBoundingClientRect();
+    el.style.left = ((x - r.left) / r.width * 100) + '%'; el.style.top = ((y - r.top) / r.height * 100) + '%';
+  }
+  function grab(el, e, fresh) {
+    el.classList.add('held'); el.style.zIndex = ++z;
+    drags.set(e.pointerId, { el, fresh, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false });
+    place(el, e.clientX, e.clientY); A.play('tap');
+  }
+  tray.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const el = document.createElement('div'); el.className = 'item'; el.textContent = b.dataset.e; el.dataset.s = 0;
+    layers[SCENES[scene].id].appendChild(el); grab(el, e, true);
+  });
+  board.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.item'); if (!el || el.classList.contains('poof')) return;
+    grab(el, e, false);
+  });
+  addEventListener('pointermove', (e) => {
+    const d = drags.get(e.pointerId); if (!d) return;
+    if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 8) d.moved = true;
+    place(d.el, e.clientX, e.clientY);
+  });
+  function release(e) {
+    const d = drags.get(e.pointerId); if (!d) return; drags.delete(e.pointerId);
+    const el = d.el, r = board.getBoundingClientRect(); el.classList.remove('held');
+    const inside = e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
+    if (!inside) { remove(el); return; }
+    if (!d.fresh && !d.moved && performance.now() - d.t0 < 400) { // a tap on a placed item changes its size
+      el.dataset.s = (+el.dataset.s + 1) % SIZES.length; el.style.setProperty('--s', SIZES[el.dataset.s]); A.play('boing'); return;
+    }
+    A.play('place'); A.burst(e.clientX, e.clientY, ['✨', '⭐'], 3);
+  }
+  function remove(el) { A.play('pop'); el.classList.add('poof'); setTimeout(() => el.remove(), 300); }
+  addEventListener('pointerup', release); addEventListener('pointercancel', release);
+
+  document.getElementById('reset').addEventListener('click', () => {
+    const items = layers[SCENES[scene].id].querySelectorAll('.item');
+    if (!items.length) { A.play('tap'); return; }
+    items.forEach((el, i) => setTimeout(() => remove(el), i * 40));
+  });
+  const PRAISE = ['Wat mooi!', 'Super!', 'Prachtig!', 'Zo knap!', 'Heerlijk!'];
+  document.getElementById('snap').addEventListener('click', () => {
+    const t = A.now(); A.noise(t, 0.05, 0.6, 'highpass', 3000); A.noise(t + 0.09, 0.06, 0.5, 'highpass', 2000);
+    const f = document.getElementById('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+    board.classList.add('snap'); setTimeout(() => board.classList.remove('snap'), 1600);
+    setTimeout(() => { A.play('win'); A.confetti(); A.say(A.rand(PRAISE)); }, 350);
+  });
+
+  setScene(0); resize();
+  A.start({ emoji: '👒', title: 'Aankleden', hint: 'Sleep hoeden, brillen en kleren op het dier. Of versier een taart of pizza!' });
+})();
+</script>
+</body>
+</html>

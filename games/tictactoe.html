@@ -42,7 +42,10 @@
 <script>
 (() => {
   const A = Arcade;
-  A.header('Boter, kaas en eieren');
+  const bar = A.header('Boter, kaas en eieren');
+  const LVL = { key: 'tictactoe', levels: ['De computer speelt maar wat', 'De computer let een beetje op', 'De computer is heel slim'] };
+  const RANDOM = [0.75, 0.35, 0]; // chance the computer makes a random move instead of the best one
+  let diff = 1;
   const PAIRS = [['🐱', '🐶'], ['🌞', '🌙'], ['🍎', '🍌'], ['❌', '⭕'], ['🦄', '🐸']];
   const LN = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
   let pi = 0, mode = 'cpu', b, turn, over, starter = 1, scores = { 1: 0, 2: 0, d: 0 };
@@ -69,7 +72,7 @@
     const empty = [...Array(9).keys()].filter((i) => !b[i]);
     if (!empty.length || over) return;
     let move;
-    if (Math.random() < 0.35) move = A.rand(empty); // friendly: sometimes plays randomly
+    if (Math.random() < RANDOM[diff]) move = A.rand(empty); // friendly: sometimes plays randomly
     else {
       let best = -Infinity, picks = [];
       empty.forEach((i) => { b[i] = 2; const v = minimax(b, 1, 2); b[i] = 0; if (v > best) { best = v; picks = [i]; } else if (v === best) picks.push(i); });
@@ -120,10 +123,13 @@
   document.getElementById('mode').addEventListener('click', () => {
     A.play('tap'); mode = mode === 'cpu' ? 'two' : 'cpu'; scores = { 1: 0, 2: 0, d: 0 }; starter = 2;
     const m = document.getElementById('mode'); m.querySelector('span').textContent = mode === 'cpu' ? '🤖' : '👫'; m.querySelector('i').textContent = mode === 'cpu' ? 'Tegen computer' : '2 spelers';
+    lvlBtn.style.visibility = mode === 'cpu' ? 'visible' : 'hidden';
     newGame();
   });
-  starter = 2; newGame();
-  A.start({ emoji: '⭕', title: 'Boter, kaas en eieren', hint: 'Zet drie op een rij! Speel tegen de computer of een vriendje.' });
+  const setDiff = (d) => { diff = d; scores = { 1: 0, 2: 0, d: 0 }; starter = 2; newGame(); };
+  const lvlBtn = A.levelButton(bar, LVL, setDiff);
+  b = Array(9).fill(0); fit();
+  A.start({ emoji: '⭕', title: 'Boter, kaas en eieren', hint: 'Zet drie op een rij! Speel tegen de computer of een vriendje.', ...LVL }, setDiff);
 })();
 </script>
 </body>

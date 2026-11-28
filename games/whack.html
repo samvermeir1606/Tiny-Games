@@ -38,13 +38,21 @@
 <script>
 (() => {
   const A = Arcade;
-  A.header('Mollen meppen');
+  const bar = A.header('Mollen meppen');
   const field = document.getElementById('field'), scoreEl = document.getElementById('score'), timerI = document.querySelector('#timer i');
-  const MOLES = ['🐹', '🐭', '🐰', '🐻', '🐷'], DUR = 30;
-  let cells = [], score = 0, left = DUR, running = false, spawnTimer, tickTimer;
+  const MOLES = ['🐹', '🐭', '🐰', '🐻', '🐷'], DECOY = '🐥', DUR = 30;
+  // grid [short side, long side]; stay/gap = [start ms, fastest ms, ms faster per hit]; decoy = chance of a chick you must NOT hit
+  const LEVELS = [
+    { grid: [2, 3], stay: [1700, 1700, 0], gap: [1100, 1100, 0], decoy: 0 },
+    { grid: [3, 4], stay: [1250, 600, 14], gap: [850, 380, 12], decoy: 0 },
+    { grid: [4, 4], stay: [1000, 480, 12], gap: [650, 300, 10], decoy: 0.22 },
+  ];
+  const LVL = { key: 'whack', levels: ['Rustig, 6 holletjes', 'Steeds sneller', 'Snel! Niet op 🐥 tikken'] };
+  let L = LEVELS[0], diff = 0, cells = [], score = 0, left = DUR, running = false, spawnTimer, tickTimer;
+  const speed = ([base, min, k]) => Math.max(min, base - score * k);
 
   function build() {
-    const landscape = innerWidth > innerHeight, c = landscape ? 4 : 3, r = landscape ? 3 : 4;
+    const landscape = innerWidth > innerHeight, [a, b] = L.grid, c = landscape ? b : a, r = landscape ? a : b;
     field.style.setProperty('--c', c); field.style.setProperty('--r', r); field.innerHTML = ''; cells = [];
     for (let i = 0; i < c * r; i++) {
       field.insertAdjacentHTML('beforeend', '<div class="cell"><div class="pit"></div><div class="clip"><div class="mole"></div></div><div class="rim"></div></div>');
@@ -55,16 +63,19 @@
     if (!running) return;
     const free = cells.filter((c) => !c.classList.contains('up'));
     if (free.length) {
-      const c = A.rand(free), m = c.querySelector('.mole'); m.textContent = A.rand(MOLES); c.classList.remove('hit'); c.classList.add('up'); c.state = 1;
-      const stay = Math.max(600, 1250 - score * 14);
-      c._t = setTimeout(() => { c.classList.remove('up'); c.state = 0; }, stay);
+      const c = A.rand(free), m = c.querySelector('.mole'), decoy = Math.random() < L.decoy;
+      m.textContent = decoy ? DECOY : A.rand(MOLES); c.classList.remove('hit'); c.classList.add('up'); c.state = decoy ? 3 : 1;
+      c._t = setTimeout(() => { c.classList.remove('up'); c.state = 0; }, speed(L.stay));
     }
-    const gap = Math.max(380, 850 - score * 12);
-    spawnTimer = setTimeout(popUp, gap + Math.random() * 250);
+    spawnTimer = setTimeout(popUp, speed(L.gap) + Math.random() * 250);
   }
   field.addEventListener('pointerdown', (e) => {
     const c = e.target.closest('.cell'); if (!c || !running) return;
-    if (c.state === 1) {
+    if (c.state === 3) { // tapped the chick: lose a point
+      c.state = 2; clearTimeout(c._t); c.querySelector('.mole').textContent = '😢'; c.classList.add('hit', 'shake'); A.play('wrong');
+      score = Math.max(0, score - 1); scoreEl.textContent = '🔨 ' + score;
+      setTimeout(() => { c.classList.remove('up', 'shake'); c.state = 0; }, 400);
+    } else if (c.state === 1) {
       c.state = 2; clearTimeout(c._t); c.querySelector('.mole').textContent = '😵'; c.classList.add('hit'); A.play('whack');
       score++; scoreEl.textContent = '🔨 ' + score; const r = c.getBoundingClientRect(); A.burst(r.x + r.width / 2, r.y + r.height * 0.4, ['⭐', '💥', '✨'], 5);
       setTimeout(() => { c.classList.remove('up'); c.state = 0; }, 260);
@@ -80,13 +91,20 @@
   }
   function finish() {
     running = false; clearInterval(tickTimer); clearTimeout(spawnTimer); cells.forEach((c) => { clearTimeout(c._t); c.classList.remove('up'); });
-    const best = +(A.ls.get('wm-best') || 0), isBest = score > best; if (isBest) A.ls.set('wm-best', score);
+    const key = diff === 1 ? 'wm-best' : 'wm-best-' + diff; // medium keeps the old record
+    const best = +(A.ls.get(key) || 0), isBest = score > best; if (isBest) A.ls.set(key, score);
     document.getElementById('res').textContent = `Je hebt ${score} mollen geraakt! ${isBest ? '🏆 Nieuw record!' : '(record: ' + best + ')'}`;
     document.getElementById('end').hidden = false; A.play('win'); if (isBest || score >= 10) A.confetti();
   }
   document.getElementById('again').addEventListener('click', () => { A.play('tap'); startRound(); });
+  function setDiff(d) {
+    diff = d; L = LEVELS[d];
+    running = false; clearInterval(tickTimer); clearTimeout(spawnTimer); cells.forEach((c) => clearTimeout(c._t));
+    startRound();
+  }
+  A.levelButton(bar, LVL, setDiff);
   build();
-  A.start({ emoji: '🔨', title: 'Mollen meppen', hint: 'Tik op de mollen voordat ze zich verstoppen! Je hebt 30 seconden.' }, startRound);
+  A.start({ emoji: '🔨', title: 'Mollen meppen', hint: 'Tik op de mollen voordat ze zich verstoppen! Je hebt 30 seconden.', ...LVL }, setDiff);
 })();
 </script>
 </body>

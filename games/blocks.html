@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Blokken bouwen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  body { background: linear-gradient(180deg, #5bb8ff, #a8e0ff 75%) fixed; }
+  .stage { display: flex; flex-direction: column; }
+  #wrap { flex: 1; min-height: 0; position: relative; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #tray { display: flex; gap: 8px; justify-content: center; align-items: center; padding: 8px 10px 12px; background: rgba(0,0,0,.18); }
+  #tray button { flex: 1 1 0; min-width: 0; max-width: 78px; height: 64px; border-radius: 16px; background: rgba(255,255,255,.9); display: grid; place-items: center; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+  #tray button i { display: block; }
+  #tray .kick { background: #ffd23f; font-size: 30px; box-shadow: 0 4px 0 #c9971a; }
+  #hint { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 22px; font-weight: 900; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.35); pointer-events: none; transition: opacity .4s; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage">
+  <div id="wrap"><canvas id="cv"></canvas><div id="hint">Sleep een blok naar boven ⬆️</div></div>
+  <div id="tray"></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, TAU = Math.PI * 2;
+  A.header('Blokken bouwen', { extra: '<button class="ib" id="reset" aria-label="Alles weghalen">🔄</button>' });
+  const wrap = document.getElementById('wrap'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), tray = document.getElementById('tray'), hint = document.getElementById('hint');
+  // shapes in grid units [w, h]; every block collides as a rectangle (simple and stable for little builders)
+  const SHAPES = [
+    { k: 'sq', w: 1, h: 1 }, { k: 'wide', w: 2, h: 1 }, { k: 'plank', w: 3, h: 0.5 }, { k: 'tall', w: 1, h: 2 },
+    { k: 'tri', w: 2, h: 1 }, { k: 'ball', w: 1, h: 1 },
+  ];
+  const COLORS = ['#ff5d73', '#ffb02e', '#ffd21f', '#2fbf4f', '#2d7dff', '#a24bff', '#ff6bb5', '#22c7e8'];
+  let W, H, dpr, U, ground, blocks = [], debris = [], ball = null, held = null, ci = 0, hintShown = true;
+
+  function resize() {
+    const r = wrap.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2);
+    const oldW = W, oldG = ground; W = r.width; H = r.height;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    U = Math.max(34, Math.min(70, Math.min(W, H) / 7)); ground = H - 18;
+    if (oldW) blocks.forEach((b) => { b.x = Math.min(W - b.w, b.x * W / oldW); b.y += ground - oldG; b.w = b.sw * U; b.h = b.sh * U; });
+  }
+
+  // tray icons
+  SHAPES.forEach((s, i) => {
+    const b = document.createElement('button'), c = COLORS[i % COLORS.length], sz = 10;
+    let st = `width:${s.w * sz * 1.4}px;height:${s.h * sz * 1.4}px;background:${c};border-radius:5px`;
+    if (s.k === 'ball') st += ';border-radius:50%';
+    if (s.k === 'tri') st = `width:0;height:0;border-left:${sz * 1.4}px solid transparent;border-right:${sz * 1.4}px solid transparent;border-bottom:${sz * 1.4}px solid ${c}`;
+    b.innerHTML = `<i style="${st}"></i>`; b.dataset.i = i; b.setAttribute('aria-label', 'Blok'); tray.appendChild(b);
+  });
+  tray.insertAdjacentHTML('beforeend', '<button class="kick" id="kick" aria-label="Omgooien">⚽</button>');
+
+  function newBlock(s, x, y) {
+    const c = COLORS[ci++ % COLORS.length];
+    return { k: s.k, sw: s.w, sh: s.h, w: s.w * U, h: s.h * U, x, y, vy: 0, vx: 0, c, rot: 0, tip: 0 };
+  }
+
+  /* ---------- dragging ---------- */
+  const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  function holdAt(b, p, offX, offY) { held = { b, offX, offY, id: null }; b.x = p.x - offX; b.y = p.y - offY; b.vx = b.vy = 0; b.rot = 0; b.tip = 0; }
+  tray.addEventListener('pointerdown', (e) => {
+    const t = e.target.closest('button'); if (!t || t.id === 'kick' || held || ball) return;
+    const s = SHAPES[+t.dataset.i], b = newBlock(s, 0, 0); blocks.push(b);
+    holdAt(b, pt(e), b.w / 2, b.h / 2); held.id = e.pointerId; held.fresh = true; A.play('tap');
+    if (blocks.length > 45) blocks.shift();
+  });
+  cv.addEventListener('pointerdown', (e) => {
+    if (held || ball) return; const p = pt(e);
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const b = blocks[i]; if (p.x > b.x - 6 && p.x < b.x + b.w + 6 && p.y > b.y - 6 && p.y < b.y + b.h + 6) {
+        blocks.splice(i, 1); blocks.push(b); holdAt(b, p, p.x - b.x, p.y - b.y); held.id = e.pointerId; A.play('tap'); return;
+      }
+    }
+  });
+  addEventListener('pointermove', (e) => {
+    if (!held || e.pointerId !== held.id) return; const p = pt(e), b = held.b;
+    b.x = Math.max(0, Math.min(W - b.w, p.x - held.offX)); b.y = Math.min(ground - b.h, p.y - held.offY);
+    if (p.y < H) held.moved = true;
+    if (hintShown) { hintShown = false; hint.style.opacity = 0; }
+  });
+  function release(e) {
+    if (!held || e.pointerId !== held.id) return; const b = held.b, fresh = held.fresh && !held.moved; held = null;
+    if (pt(e).y > H + 10) {
+      if (fresh) { b.x = Math.max(0, Math.min(W - b.w, W / 2 - b.w / 2 + (Math.random() - 0.5) * U * 2)); b.y = -b.h; hintShown = false; hint.style.opacity = 0; } // just tapped the tray: drop it from the sky
+      else { blocks.splice(blocks.indexOf(b), 1); A.play('pop'); return; } // dragged back onto the tray: gone
+    }
+    // dropped inside other blocks: lift it until it is free
+    for (let n = 0; n < 60; n++) { const o = blocks.find((q) => q !== b && overlap(b, q)); if (!o) break; b.y = o.y - b.h - 0.5; }
+    if (b.y < -b.h) b.y = -b.h;
+  }
+  addEventListener('pointerup', release); addEventListener('pointercancel', release);
+
+  const xo = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const overlap = (a, b) => xo(a, b) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
+
+  /* ---------- physics: falling boxes that stack, slide off when they hang over too far ---------- */
+  const G = 2200;
+  function step(dt) {
+    const order = blocks.filter((b) => !held || b !== held.b).sort((a, b) => (b.y + b.h) - (a.y + a.h));
+    for (const b of order) {
+      const bottom = b.y + b.h;
+      // find what is right below this block
+      let land = ground, sup = [];
+      for (const o of blocks) {
+        if (o === b || (held && o === held.b) || xo(b, o) <= 2 || o.y < bottom - 3) continue;
+        if (o.y < land - 0.5) { land = o.y; sup = [o]; } else if (Math.abs(o.y - land) <= 0.5) sup.push(o);
+      }
+      b.vy += G * dt; let ny = b.y + b.vy * dt;
+      if (ny + b.h >= land) {
+        if (b.vy > 500) { A.play('drop'); }
+        ny = land - b.h; b.vy = 0; b.rest = true;
+        // too far over the edge? start sliding off
+        if (sup.length) {
+          const L = Math.min(...sup.map((o) => Math.max(o.x, b.x))), R = Math.max(...sup.map((o) => Math.min(o.x + o.w, b.x + b.w))), cx = b.x + b.w / 2;
+          if (cx < L - 1) b.vx = Math.min(b.vx, -U * 2.2); else if (cx > R + 1) b.vx = Math.max(b.vx, U * 2.2); else b.vx *= 0.6;
+        } else b.vx *= 0.6;
+      } else b.rest = false;
+      b.y = ny;
+      if (Math.abs(b.vx) > 1) {
+        let nx = Math.max(0, Math.min(W - b.w, b.x + b.vx * dt));
+        const t = { x: nx, y: b.y, w: b.w, h: b.h - 2 };
+        if (blocks.some((o) => o !== b && (!held || o !== held.b) && overlap(t, o))) { b.vx = 0; nx = b.x; }
+        b.x = nx; b.tip = Math.sign(b.vx);
+      } else b.tip = 0;
+      // visual tilt while tipping over / falling
+      const want = b.rest ? 0 : b.tip * 0.6; b.rot += (want - b.rot) * Math.min(1, dt * 10);
+    }
+  }
+
+  /* ---------- knock it over with a ball ---------- */
+  function kick() {
+    if (ball || !blocks.length) { A.play('boing'); return; }
+    const r = U * 1.1; ball = { x: -r, y: ground - r, r, vx: Math.max(W, 500) * 0.9, a: 0 };
+    A.play('boing');
+  }
+  function stepBall(dt) {
+    ball.x += ball.vx * dt; ball.a += ball.vx * dt / ball.r;
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const b = blocks[i], nx = Math.max(b.x, Math.min(ball.x, b.x + b.w)), ny = Math.max(b.y, Math.min(ball.y, b.y + b.h));
+      if (Math.hypot(ball.x - nx, ball.y - ny) < ball.r) {
+        blocks.splice(i, 1);
+        debris.push({ ...b, vx: ball.vx * (0.4 + Math.random() * 0.5), vy: -(300 + Math.random() * 600), spin: (Math.random() - 0.3) * 12, life: 2.2 });
+        const t = A.now(); A.noise(t, 0.1, 0.5, 'lowpass', 600 + Math.random() * 600); A.osc('triangle', 300 + Math.random() * 200, 120, t, 0.12, 0.3);
+      }
+    }
+    if (ball.x - ball.r > W) {
+      ball = null; A.play('win'); A.confetti(); A.say('Boem! Alles is om!');
+    }
+  }
+  function stepDebris(dt) {
+    debris.forEach((d) => {
+      d.vy += G * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot += d.spin * dt; d.life -= dt;
+      if (d.y + d.h > ground) { d.y = ground - d.h; d.vy *= -0.4; d.vx *= 0.7; d.spin *= 0.6; }
+    });
+    debris = debris.filter((d) => d.life > 0 && d.x < W + 200);
+  }
+
+  /* ---------- drawing ---------- */
+  function shade(hex, k) { const n = parseInt(hex.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
+  function drawBlock(b, alpha = 1) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.rotate(b.rot || 0);
+    const w = b.w, h = b.h; ctx.fillStyle = b.c; ctx.strokeStyle = shade(b.c, 0.7); ctx.lineWidth = 3;
+    ctx.beginPath();
+    if (b.k === 'tri') { ctx.moveTo(-w / 2, h / 2); ctx.lineTo(0, -h / 2); ctx.lineTo(w / 2, h / 2); ctx.closePath(); }
+    else if (b.k === 'ball') ctx.arc(0, 0, w / 2 - 1, 0, TAU);
+    else if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, 8); else ctx.rect(-w / 2, -h / 2, w, h);
+    ctx.fill(); ctx.stroke();
+    if (b.k !== 'tri') { ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.arc(-w / 2 + Math.min(w, h) * 0.28, -h / 2 + Math.min(w, h) * 0.28, Math.min(w, h) * 0.1, 0, TAU); ctx.fill(); }
+    ctx.restore();
+  }
+  let last = performance.now();
+  function frame(t) {
+    const dt = Math.min(1 / 30, (t - last) / 1000); last = t;
+    for (let i = 0; i < 2; i++) step(dt / 2);
+    if (ball) stepBall(dt); stepDebris(dt);
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#6bbf4a'; ctx.fillRect(0, ground, W, H - ground); ctx.fillStyle = '#4e9e34'; ctx.fillRect(0, ground, W, 5);
+    blocks.forEach((b) => { if (!held || b !== held.b) drawBlock(b); });
+    debris.forEach((d) => drawBlock(d, Math.min(1, d.life)));
+    if (held) { const b = held.b; ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 10; drawBlock(b); ctx.restore(); }
+    if (ball) {
+      ctx.save(); ctx.translate(ball.x, ball.y); ctx.rotate(ball.a);
+      ctx.font = `${ball.r * 2}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('⚽', 0, ball.r * 0.08);
+      ctx.restore();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  document.getElementById('kick').addEventListener('click', kick);
+  document.getElementById('reset').addEventListener('click', () => {
+    if (!blocks.length) { A.play('tap'); return; }
+    A.play('pop'); blocks.forEach((b) => debris.push({ ...b, vx: (Math.random() - 0.5) * 300, vy: -300 - Math.random() * 300, spin: (Math.random() - 0.5) * 8, life: 0.8 })); blocks = [];
+  });
+  resize(); addEventListener('resize', resize); requestAnimationFrame(frame);
+  A.start({ emoji: '🧱', title: 'Blokken bouwen', hint: 'Sleep blokken omhoog en bouw een hoge toren. Gooi hem om met de bal ⚽!' });
+})();
+</script>
+</body>
+</html>

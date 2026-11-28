@@ -28,9 +28,17 @@
   const A = Arcade;
   const bar = A.header('Doolhof', { extra: '<button class="ib" id="again" aria-label="Nieuw doolhof">🔄</button>' });
   const stage = document.getElementById('stage'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), hint = document.getElementById('hint');
-  const LEVELS = [[3, 5], [4, 6], [5, 7], [6, 8], [7, 10], [8, 11]];
+  // maze sizes [cols, rows] per difficulty. Easy picks a random small size and never grows;
+  // medium and hard step up one size per solved maze and then stay at their biggest size.
+  const SIZES = [
+    [[3, 4], [3, 5], [4, 5], [4, 6]],
+    [[3, 5], [4, 6], [5, 7], [6, 8], [7, 10], [8, 11]],
+    [[6, 8], [7, 10], [8, 11], [9, 13], [10, 14], [11, 16]],
+  ];
+  const SHORTCUTS = [0.12, 0.07, 0.03]; // extra open walls: more open = more ways to the goal
+  const LVL = { key: 'maze', levels: ['Kleine doolhofjes', 'Wordt steeds groter', 'Grote doolhoven'] };
   const CHARS = [['🐭', '🧀'], ['🐶', '🦴'], ['🐰', '🥕'], ['🐻', '🍯'], ['🐱', '🐟'], ['🐵', '🍌']];
-  let W, H, dpr, lvl = 0, cols, rows, cells, cur, goal, path, px, py, cs, ox, oy, won = false, last = null, moved = false;
+  let W, H, dpr, diff = 0, lvl = 0, cols, rows, cells, cur, goal, path, px, py, cs, ox, oy, won = false, last = null, moved = false;
 
   function resize() {
     const r = stage.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2); W = r.width; H = r.height;
@@ -52,17 +60,18 @@
       if (!nb.length) { stack.pop(); continue; }
       const [j, a, b] = A.rand(nb); g[i][a] = 0; g[j][b] = 0; g[j].v = 1; stack.push(j);
     }
-    for (let k = 0; k < c * r * 0.07; k++) { // knock out a few walls so there is more than one way
+    for (let k = 0; k < c * r * SHORTCUTS[diff]; k++) { // knock out a few walls so there is more than one way
       const x = (Math.random() * (c - 1)) | 0, y = (Math.random() * (r - 1)) | 0, i = y * c + x;
       if (Math.random() < 0.5) { g[i].e = 0; g[i + 1].w = 0; } else { g[i].s = 0; g[i + c].n = 0; }
     }
     return g;
   }
   function newMaze() {
-    let [c, r] = LEVELS[Math.min(lvl, LEVELS.length - 1)]; if (W > H) [c, r] = [r, c];
+    const S = SIZES[diff];
+    let [c, r] = diff === 0 ? A.rand(S) : S[Math.min(lvl, S.length - 1)]; if (W > H) [c, r] = [r, c];
     cols = c; rows = r; cells = gen(c, r); cur = 0; goal = c * r - 1; path = [0]; won = false; layout();
     [px, py] = cc(0); document.getElementById('next').hidden = true; last = null;
-    bar.querySelector('h1').textContent = 'Doolhof · Level ' + (lvl + 1);
+    bar.querySelector('h1').textContent = 'Level ' + (lvl + 1);
     hint.style.opacity = lvl === 0 && !moved ? 1 : 0;
     hint.textContent = `Sleep ${CHARS[lvl % CHARS.length][0]} naar ${CHARS[lvl % CHARS.length][1]}`;
   }
@@ -122,8 +131,10 @@
     }
     requestAnimationFrame(frame);
   }
-  resize(); addEventListener('resize', resize); newMaze(); requestAnimationFrame(frame);
-  A.start({ emoji: '🐭', title: 'Doolhof', hint: 'Sleep met je vinger om de muis naar de kaas te brengen!' });
+  const setDiff = (d) => { diff = d; lvl = 0; newMaze(); };
+  A.levelButton(bar, LVL, setDiff);
+  resize(); addEventListener('resize', resize); requestAnimationFrame(frame);
+  A.start({ emoji: '🐭', title: 'Doolhof', hint: 'Sleep met je vinger om de muis naar de kaas te brengen!', ...LVL }, setDiff);
 })();
 </script>
 </body>
