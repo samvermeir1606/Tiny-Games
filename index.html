@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="shared.css">
 <style>
   #menu { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 20px; -webkit-overflow-scrolling: touch; }
-  #menu .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
   .tile {
     position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
     aspect-ratio: 1 / 0.92; border-radius: 26px; font-weight: 900; font-size: 17px; text-align: center; padding: 8px;
@@ -25,66 +25,217 @@
   .tile i { font-style: normal; font-size: 58px; line-height: 1.05; filter: drop-shadow(0 3px 2px rgba(0,0,0,.25)); }
   .tile small { font-size: 12px; font-weight: 700; opacity: .9; }
   .tile:active { transform: translateY(4px) scale(.98); box-shadow: inset 0 -8px 0 rgba(0,0,0,.18), 0 2px 0 rgba(0,0,0,.3); }
-  .sec { margin: 14px 4px 8px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+  .tile .fav { position: absolute; top: 8px; right: 10px; font-size: 20px; }
+  .sec { margin: 16px 4px 8px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
   .sec:first-child { margin-top: 4px; }
+  /* recently played strip */
+  .recent { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; margin: 0 -2px; scrollbar-width: none; }
+  .recent, .recent * { touch-action: pan-x pan-y; }
+  .recent .tile { flex: 0 0 96px; aspect-ratio: 1; border-radius: 20px; font-size: 12px; padding: 4px; }
+  .recent .tile i { font-size: 38px; }
+  .recent .tile small, .recent .tile .fav { display: none; }
+  /* category tabs */
+  #tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 14px 10px; scrollbar-width: none; }
+  #tabs::-webkit-scrollbar, .recent::-webkit-scrollbar { display: none; }
+  #tabs, #tabs * { touch-action: pan-x; }
+  #tabs button { flex: 0 0 auto; border-radius: 18px; padding: 8px 14px; background: rgba(255,255,255,.16); font-weight: 900; font-size: 15px; white-space: nowrap; }
+  #tabs button.on { background: var(--gold); color: var(--ink); box-shadow: 0 3px 0 #c9971a; }
+  .empty { text-align: center; opacity: .85; font-weight: 700; padding: 30px 10px; line-height: 1.5; }
+  html.ar-big .tile { font-size: 19px; } html.ar-big .tile i { font-size: 66px; } html.ar-big #tabs button { font-size: 18px; padding: 11px 16px; }
+  /* splash */
+  #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; text-align: center; background: linear-gradient(160deg, var(--bg1), var(--bg2)); transition: opacity .45s; }
+  #splash .big { font-size: 96px; animation: hop .9s ease-in-out infinite; }
+  #splash h1 { margin: 6px 0 0; font-size: 40px; }
+  @keyframes hop { 50% { transform: translateY(-18px) rotate(-6deg); } }
+  /* parent corner */
+  .gate { display: grid; place-items: center; }
+  .hold { position: relative; width: 140px; height: 140px; border-radius: 50%; background: rgba(255,255,255,.18); font-size: 54px; display: grid; place-items: center; }
+  .hold svg { position: absolute; inset: 0; transform: rotate(-90deg); pointer-events: none; }
+  .hold circle { fill: none; stroke: var(--gold); stroke-width: 8; stroke-linecap: round; stroke-dasharray: 415; stroke-dashoffset: 415; }
+  .prefs { display: grid; gap: 10px; width: min(380px, 90vw); text-align: left; max-height: 70vh; overflow-y: auto; }
+  .prefs, .prefs * { touch-action: pan-y; }
+  .pref { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px; background: rgba(255,255,255,.14); text-align: left; }
+  .pref i { font-style: normal; font-size: 30px; }
+  .pref span { flex: 1; } .pref b { display: block; font-size: 17px; } .pref small { display: block; font-size: 13px; opacity: .8; }
+  .sw { flex: 0 0 auto; width: 58px; height: 34px; border-radius: 17px; background: rgba(0,0,0,.3); position: relative; transition: background .2s; }
+  .sw::after { content: ''; position: absolute; top: 4px; left: 4px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: left .2s; }
+  .sw.on { background: #2fbf4f; } .sw.on::after { left: 28px; }
 </style>
 </head>
 <body>
+<div id="splash"><div><div class="big">🎮</div><h1>Tiny Arcade</h1></div></div>
 <div id="app">
   <div class="topbar">
-    <div style="width:46px"></div>
+    <button class="ib" id="surprise" aria-label="Verras me">🎲</button>
     <h1 style="font-size:26px">Tiny Arcade</h1>
+    <button class="ib" id="parent" aria-label="Instellingen voor ouders">⚙️</button>
     <button class="ib" id="arMute" aria-label="Geluid"></button>
   </div>
+  <div id="tabs"></div>
   <div id="menu" class="scroll"></div>
 </div>
 <script src="shared.js"></script>
 <script>
-  const SECTIONS = [
-    ['Maak iets', [
-      ['games/band.html', '🥁', 'Tiny Band', 'Muziek maken', '#ff5d73', '#ff9a3c'],
-      ['games/artist.html', '🎨', 'Tiny Artist', 'Tekenen & kleuren', '#a24bff', '#ff4fb8'],
-      ['games/stickers.html', '🦄', 'Stickers', 'Maak een plaatje', '#3fc7c7', '#4d8bff'],
-      ['games/dressup.html', '👒', 'Aankleden', 'Kies een outfit', '#ff7eb6', '#ff5d73'],
-      ['games/blocks.html', '🧱', 'Blokken bouwen', 'Bouw een toren', '#ff9a3c', '#e62b2b'],
-      ['games/voice.html', '🎤', 'Gekke stemmen', 'Neem je stem op', '#22c7e8', '#5b3df5'],
-      ['games/sparkle.html', '🎆', 'Vuurwerk & zand', 'Veeg en kijk', '#5b3df5', '#ff4fb8'],
-    ]],
-    ['Spelen', [
-      ['games/memory.html', '🃏', 'Memory', 'Vind de paartjes', '#ffb02e', '#ff7a45'],
-      ['games/bubbles.html', '🫧', 'Bellen knallen', 'Knal ze allemaal', '#4d8bff', '#22c7e8'],
-      ['games/maze.html', '🐭', 'Doolhof', 'Vind de kaas', '#2fbf4f', '#14a38b'],
-      ['games/whack.html', '🔨', 'Mollen meppen', 'Wees snel!', '#8b5a2b', '#d9822b'],
-      ['games/colors.html', '🌈', 'Kleuren', 'Tik op de kleur', '#ff4fb8', '#ffd21f'],
-      ['games/animals.html', '🐮', 'Dierengeluiden', 'Wie zegt boe?', '#6bd66b', '#2fbf4f'],
-      ['games/puzzle.html', '🧩', 'Puzzel', 'Leg de stukjes', '#4d8bff', '#9b6bff'],
-      ['games/shapes.html', '🔺', 'Vormen & sorteren', 'Waar hoort het?', '#ffd21f', '#ff9a3c'],
-      ['games/simon.html', '🐸', 'Doe mij na', 'Onthoud de kleuren', '#2fbf4f', '#22c7e8'],
-      ['games/driving.html', '🚗', 'Autorijden', 'Ontwijk de pionnen', '#e62b2b', '#ff9a3c'],
-      ['games/fishing.html', '🎣', 'Vissen', 'Vang de vissen', '#1b7fd6', '#3fc7c7'],
-      ['games/hideseek.html', '🔍', 'Verstoppertje', 'Waar is het dier?', '#14a38b', '#6bd66b'],
-      ['games/feed.html', '🥕', 'Dieren voeren', 'Wie eet wat?', '#ff9a3c', '#ffd21f'],
-    ]],
-    ['Met z\'n tweeën of tegen de computer', [
-      ['games/tictactoe.html', '⭕', 'Boter, kaas en eieren', 'Drie op een rij', '#9b6bff', '#5b3df5'],
-      ['games/connect4.html', '🔴', 'Vier op een rij', 'Laat vallen en win', '#ff5d73', '#e62b2b'],
-    ]],
+(() => {
+  const A = Arcade;
+  // key (= games/<key>.html): [emoji, name, subtitle, colour a, colour b]
+  const G = {
+    band: ['🥁', 'Tiny Band', 'Muziek maken', '#ff5d73', '#ff9a3c'],
+    artist: ['🎨', 'Tiny Artist', 'Tekenen & kleuren', '#a24bff', '#ff4fb8'],
+    stickers: ['🦄', 'Stickers', 'Maak een plaatje', '#3fc7c7', '#4d8bff'],
+    piano: ['🎹', 'Piano', 'Speel liedjes', '#5b3df5', '#22c7e8'],
+    dressup: ['👒', 'Aankleden', 'Kies een outfit', '#ff7eb6', '#ff5d73'],
+    blocks: ['🧱', 'Blokken bouwen', 'Bouw een toren', '#ff9a3c', '#e62b2b'],
+    train: ['🚂', 'Treintje', 'Leg de rails', '#e62b2b', '#8b5a2b'],
+    voice: ['🎤', 'Gekke stemmen', 'Neem je stem op', '#22c7e8', '#5b3df5'],
+    sparkle: ['🎆', 'Vuurwerk & zand', 'Veeg en kijk', '#5b3df5', '#ff4fb8'],
+    colors: ['🌈', 'Kleuren', 'Tik op de kleur', '#ff4fb8', '#ffd21f'],
+    animals: ['🐮', 'Dierengeluiden', 'Wie zegt boe?', '#6bd66b', '#2fbf4f'],
+    shapes: ['🔺', 'Vormen & sorteren', 'Waar hoort het?', '#ffd21f', '#ff9a3c'],
+    patterns: ['🍎', 'Patronen', 'Wat komt erna?', '#2fbf4f', '#ffd21f'],
+    dots: ['✏️', 'Verbind de stippen', '1, 2, 3…', '#4d8bff', '#a24bff'],
+    puzzle: ['🧩', 'Puzzel', 'Leg de stukjes', '#4d8bff', '#9b6bff'],
+    memory: ['🃏', 'Memory', 'Vind de paartjes', '#ffb02e', '#ff7a45'],
+    spotdiff: ['👀', 'Zoek de verschillen', 'Wat is anders?', '#14a38b', '#4d8bff'],
+    bubbles: ['🫧', 'Bellen knallen', 'Knal ze allemaal', '#4d8bff', '#22c7e8'],
+    maze: ['🐭', 'Doolhof', 'Vind de kaas', '#2fbf4f', '#14a38b'],
+    whack: ['🔨', 'Mollen meppen', 'Wees snel!', '#8b5a2b', '#d9822b'],
+    simon: ['🐸', 'Doe mij na', 'Onthoud de kleuren', '#2fbf4f', '#22c7e8'],
+    driving: ['🚗', 'Autorijden', 'Ontwijk de pionnen', '#e62b2b', '#ff9a3c'],
+    fishing: ['🎣', 'Vissen', 'Vang de vissen', '#1b7fd6', '#3fc7c7'],
+    hideseek: ['🔍', 'Verstoppertje', 'Waar is het dier?', '#14a38b', '#6bd66b'],
+    feed: ['🥕', 'Dieren voeren', 'Wie eet wat?', '#ff9a3c', '#ffd21f'],
+    garden: ['🌻', 'Tuintje', 'Plant en giet', '#6bd66b', '#ffd21f'],
+    pet: ['🐶', 'Mijn huisdiertje', 'Zorg voor je diertje', '#ff7eb6', '#a24bff'],
+    tictactoe: ['⭕', 'Boter, kaas en eieren', 'Drie op een rij', '#9b6bff', '#5b3df5'],
+    connect4: ['🔴', 'Vier op een rij', 'Laat vallen en win', '#ff5d73', '#e62b2b'],
+  };
+  const CATS = [
+    { id: 'make', t: '🎨 Maken', h: 'Maak iets', g: ['band', 'artist', 'stickers', 'piano', 'dressup', 'blocks', 'train', 'voice', 'sparkle'] },
+    { id: 'learn', t: '🧠 Leren', h: 'Leren', g: ['colors', 'animals', 'shapes', 'patterns', 'dots', 'puzzle', 'memory', 'spotdiff'] },
+    { id: 'play', t: '🎮 Spelen', h: 'Spelen', g: ['bubbles', 'maze', 'whack', 'simon', 'driving', 'fishing', 'hideseek', 'feed', 'garden', 'pet'] },
+    { id: 'two', t: '👫 Samen', h: "Met z'n tweeën of tegen de computer", g: ['tictactoe', 'connect4'] },
   ];
-  const menu = document.getElementById('menu');
-  const all = [];
-  SECTIONS.forEach(([title, items]) => {
-    const h = document.createElement('div'); h.className = 'sec'; h.textContent = title; menu.appendChild(h);
-    const g = document.createElement('div'); g.className = 'grid'; menu.appendChild(g);
-    items.forEach(([href, e, n, sub, a, b]) => {
-      all.push(href);
-      g.insertAdjacentHTML('beforeend', `<a class="tile" href="${href}" style="--a:${a};--b:${b}"><i>${e}</i>${n}<small>${sub}</small></a>`);
-    });
-    if (items.length % 2) {
-      g.insertAdjacentHTML('beforeend', `<a class="tile surprise" href="#" style="--a:#ffd23f;--b:#ff9a3c"><i>🎲</i>Verras me!<small>Kies een spel</small></a>`);
+  const keyOf = (path) => (path.match(/games\/([\w-]+)\.html/) || [])[1];
+  const load = (k, d) => { try { return JSON.parse(A.ls.get(k)) || d; } catch (e) { return d; } };
+  let favs = load('ar-favs', []), tab = A.ls.get('ar-tab') || 'all';
+  const menu = document.getElementById('menu'), tabsEl = document.getElementById('tabs');
+
+  const tile = (k) => {
+    const [e, n, sub, a, b] = G[k];
+    return `<a class="tile" href="games/${k}.html" data-k="${k}" style="--a:${a};--b:${b}">${favs.includes(k) ? '<i class="fav">⭐</i>' : ''}<i>${e}</i>${n}<small>${sub}</small></a>`;
+  };
+  const grid = (ks) => `<div class="grid">${ks.map(tile).join('')}</div>`;
+
+  function drawTabs() {
+    const list = [['all', '🏠 Alles'], ...(favs.length ? [['fav', '⭐ Favorieten']] : []), ...CATS.map((c) => [c.id, c.t])];
+    if (!list.some(([id]) => id === tab)) tab = 'all';
+    tabsEl.innerHTML = list.map(([id, t]) => `<button data-t="${id}" class="${id === tab ? 'on' : ''}">${t}</button>`).join('');
+  }
+  function draw() {
+    drawTabs();
+    let h = '';
+    if (tab === 'all') {
+      const recent = load('ar-recent', []).map(keyOf).filter((k) => G[k]).slice(0, 6);
+      if (recent.length) h += `<div class="sec">🕘 Laatst gespeeld</div><div class="recent">${recent.map(tile).join('')}</div>`;
+      CATS.forEach((c) => { h += `<div class="sec">${c.h}</div>${grid(c.g)}`; });
+    } else if (tab === 'fav') {
+      h = grid(favs.filter((k) => G[k]));
+    } else {
+      h = grid(CATS.find((x) => x.id === tab).g);
     }
+    if (tab !== 'all') h += '<div class="empty">Tip: houd een spelletje lang ingedrukt om er een ⭐ favoriet van te maken.</div>';
+    menu.innerHTML = h;
+  }
+  tabsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    A.play('tap'); tab = b.dataset.t; A.ls.set('ar-tab', tab); draw(); menu.scrollTop = 0;
   });
-  document.querySelectorAll('.surprise').forEach((sp) => sp.addEventListener('click', (e) => { e.preventDefault(); location.href = all[(Math.random() * all.length) | 0]; }));
-  Arcade.bindMute(document.getElementById('arMute'));
+
+  // long-press a tile = toggle favourite (a normal tap still opens the game)
+  let pressT = null, longDone = false;
+  menu.addEventListener('pointerdown', (e) => {
+    const t = e.target.closest('.tile'); if (!t) return;
+    longDone = false;
+    pressT = setTimeout(() => {
+      longDone = true; const k = t.dataset.k;
+      favs = favs.includes(k) ? favs.filter((x) => x !== k) : [...favs, k]; A.ls.set('ar-favs', JSON.stringify(favs));
+      A.play(favs.includes(k) ? 'ding' : 'tap'); A.buzz(30);
+      const r = t.getBoundingClientRect(); if (favs.includes(k)) A.burst(r.x + r.width / 2, r.y + r.height / 2, ['⭐', '✨'], 6);
+      draw();
+    }, 600);
+  });
+  const cancel = () => clearTimeout(pressT);
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => menu.addEventListener(ev, cancel));
+  menu.addEventListener('scroll', cancel, { passive: true });
+  menu.addEventListener('click', (e) => { if (longDone) { e.preventDefault(); longDone = false; } });
+
+  document.getElementById('surprise').addEventListener('click', () => {
+    const all = Object.keys(G); A.play('tap'); location.href = `games/${all[(Math.random() * all.length) | 0]}.html`;
+  });
+
+  /* ---------- parent corner: hold for 3 seconds so little hands don't wander in ---------- */
+  const PREFS = [
+    ['cb', '👁️', 'Kleurenblind-modus', 'Kleuren krijgen ook een plaatje of teken'],
+    ['big', '🔍', 'Grote knoppen', 'Grotere knoppen en letters'],
+    ['calm', '🌙', 'Rustige modus', 'Minder confetti en bewegende effecten'],
+    ['vibrate', '📳', 'Trillen', 'Kort trillen bij raken (werkt op Android)'],
+  ];
+  document.getElementById('parent').addEventListener('click', () => {
+    A.play('tap');
+    const el = document.createElement('div'); el.className = 'overlay';
+    el.innerHTML = `<button class="ib homebtn" aria-label="Terug">✖</button><div class="gate"><h1>Voor ouders</h1><p>Houd de knop 3 seconden ingedrukt</p>
+      <button class="hold" aria-label="Ingedrukt houden"><svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="66"/></svg>🔒</button></div>`;
+    document.body.appendChild(el);
+    el.querySelector('.homebtn').addEventListener('click', () => el.remove());
+    const hold = el.querySelector('.hold'), ring = hold.querySelector('circle');
+    let t0 = 0, raf = 0;
+    const stop = () => { cancelAnimationFrame(raf); ring.style.strokeDashoffset = 415; };
+    const tick = () => {
+      const p = Math.min(1, (performance.now() - t0) / 3000); ring.style.strokeDashoffset = 415 * (1 - p);
+      if (p >= 1) { A.play('ding'); openPrefs(el); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    hold.addEventListener('pointerdown', (e) => { hold.setPointerCapture(e.pointerId); t0 = performance.now(); tick(); });
+    ['pointerup', 'pointercancel'].forEach((ev) => hold.addEventListener(ev, stop));
+  });
+  function openPrefs(el) {
+    el.innerHTML = `<button class="ib homebtn" aria-label="Klaar">✖</button><div><h1>Instellingen</h1><p style="margin-bottom:14px">Geldt voor alle spelletjes</p><div class="prefs">${
+      PREFS.map(([k, e, n, d]) => `<button class="pref" data-k="${k}"><i>${e}</i><span><b>${n}</b><small>${d}</small></span><div class="sw ${A.prefs[k] ? 'on' : ''}"></div></button>`).join('')
+    }<button class="pref" data-k="reset"><i>🧹</i><span><b>Records wissen</b><small>Scores en gekozen niveaus op nul (tekeningen, tuin en huisdier blijven)</small></span></button></div></div>`;
+    el.querySelector('.homebtn').addEventListener('click', () => { el.remove(); draw(); });
+    el.querySelectorAll('.pref').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.k;
+      if (k === 'reset') {
+        if (!confirm('Alle records en gekozen niveaus wissen?')) return;
+        try { Object.keys(localStorage).filter((x) => /best|^ar-lvl-/.test(x)).forEach((x) => localStorage.removeItem(x)); } catch (e) {}
+        A.play('pop'); b.querySelector('small').textContent = 'Gewist ✔'; return;
+      }
+      A.setPref(k, !A.prefs[k]); b.querySelector('.sw').classList.toggle('on', A.prefs[k]); A.play('tap');
+      if (k === 'vibrate' && A.prefs[k]) A.buzz(40);
+    }));
+  }
+
+  /* ---------- phone polish ---------- */
+  // short splash once per app start
+  const splash = document.getElementById('splash');
+  let seen = false; try { seen = sessionStorage.getItem('ar-splash') === '1'; sessionStorage.setItem('ar-splash', '1'); } catch (e) {}
+  if (seen) splash.remove(); else setTimeout(() => { splash.style.opacity = 0; setTimeout(() => splash.remove(), 500); }, 900);
+  // iPhone/iPad in Safari but not installed yet: suggest "Zet op beginscherm"
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (ios && !standalone && A.ls.get('ar-install-hint') !== 'no') {
+    const t = document.createElement('div'); t.className = 'toast';
+    t.innerHTML = '<span style="font-size:28px">📲</span><span style="flex:1">Zet Tiny Arcade op je beginscherm: tik op Delen ⬆️ en dan <b>Zet op beginscherm</b>.</span><button>OK</button>';
+    t.querySelector('button').addEventListener('click', () => { A.ls.set('ar-install-hint', 'no'); t.remove(); });
+    setTimeout(() => document.body.appendChild(t), 1500);
+  }
+  // ask the browser to keep saved drawings, garden and pet even when storage gets tight
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+
+  A.bindMute(document.getElementById('arMute'));
+  draw();
+})();
 </script>
 </body>
 </html>

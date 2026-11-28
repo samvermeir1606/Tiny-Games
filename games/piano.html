@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Piano</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { display: flex; flex-direction: column; padding: 0 10px 12px; gap: 6px; }
+  #modes { display: flex; gap: 8px; justify-content: center; }
+  #modes button { border-radius: 18px; padding: 8px 14px; font-weight: 900; font-size: 16px; background: rgba(255,255,255,.18); }
+  #modes button.sel { background: #ffd23f; color: #4a2a7a; box-shadow: 0 4px 0 #c9971a; }
+  #songs { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; justify-content: safe center; touch-action: pan-x; }
+  #songs button { flex: 0 0 auto; border-radius: 16px; padding: 8px 12px; background: #fff; color: #4a2a7a; font-weight: 800; font-size: 15px; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+  #songs button.sel { background: #ffd23f; }
+  #status { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 900; font-size: 19px; min-height: 40px; text-align: center; }
+  #status .ib { width: 40px; height: 40px; font-size: 20px; }
+  #prog { height: 10px; border-radius: 5px; background: rgba(255,255,255,.2); overflow: hidden; margin: 0 8px; }
+  #prog i { display: block; height: 100%; width: 0; background: #ffd23f; transition: width .2s; }
+  [hidden] { display: none !important; }
+  #keys { flex: 1; min-height: 0; display: flex; gap: 6px; margin-top: 4px; }
+  .key {
+    flex: 1; min-width: 0; position: relative; border-radius: 14px 14px 22px 22px; background: var(--k); color: #fff; font-weight: 900;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 0 12px; gap: 4px;
+    box-shadow: inset 0 -10px 0 rgba(0,0,0,.18), 0 6px 0 rgba(0,0,0,.3); transition: transform .08s, filter .08s;
+  }
+  .key i { font-style: normal; font-size: clamp(22px, 7vmin, 46px); line-height: 1; }
+  .key b { font-size: clamp(12px, 3.4vmin, 18px); text-shadow: 0 1px 3px rgba(0,0,0,.55); }
+  .key.on { transform: translateY(5px); filter: brightness(1.25); box-shadow: inset 0 -4px 0 rgba(0,0,0,.18), 0 1px 0 rgba(0,0,0,.3); }
+  .key.next { outline: 5px solid #fff; outline-offset: -5px; animation: glow .6s ease-in-out infinite alternate; }
+  .key.next::before { content: '⬇️'; position: absolute; top: 8px; font-size: clamp(20px, 6vmin, 34px); animation: bob .6s ease-in-out infinite alternate; }
+  .key.wig { animation: wig .4s; }
+  @keyframes glow { to { filter: brightness(1.3); } }
+  @keyframes bob { to { translate: 0 8px; } }
+  @keyframes wig { 25% { rotate: -4deg; } 75% { rotate: 4deg; } }
+  html.ar-calm .key.next, html.ar-calm .key.next::before { animation: none; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="modes"><button id="mFree" class="sel">🎹 Vrij spelen</button><button id="mSong">🎵 Liedjes</button></div>
+  <div id="songs" hidden></div>
+  <div id="status" hidden></div>
+  <div id="prog" hidden><i></i></div>
+  <div id="keys"></div>
+</div></div>
+<div id="end" class="overlay soft" hidden><div><div class="big" id="stars"></div><h1>Goed gespeeld!</h1><p id="endSong"></p><div class="row"><button class="btn" id="again">Nog een keer</button><button class="btn alt" id="other">Ander liedje</button></div></div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, P = A.prefs || {};
+  const bar = A.header('Piano', { extra: '<button class="ib" id="inst" aria-label="Ander instrument">🎹</button>' });
+  const LVL = { key: 'piano', levels: ['Liedjes: de toets wacht op jou', 'Liedjes: speel mee op de maat', 'Liedjes: luister en speel na'] };
+  // every key has its own colour AND animal, so it can be found without seeing colours
+  const KEYS = [
+    { s: 0, n: 'do', c: '#e8352f', e: '🐞' }, { s: 2, n: 're', c: '#ff8a1f', e: '🦊' }, { s: 4, n: 'mi', c: '#e6b800', e: '🐥' },
+    { s: 5, n: 'fa', c: '#2fbf4f', e: '🐸' }, { s: 7, n: 'sol', c: '#17a9c7', e: '🐳' }, { s: 9, n: 'la', c: '#2d7dff', e: '🦋' },
+    { s: 11, n: 'si', c: '#a24bff', e: '🦄' }, { s: 12, n: 'do', c: '#ff5fae', e: '🐷' },
+  ];
+  const INST = [{ e: '🎹', n: 'Piano' }, { e: '🪵', n: 'Xylofoon' }, { e: '🔔', n: 'Klokjes' }];
+  // traditional melodies; letters = notes (c = high do), number = beats, h = half beat, | = end of a phrase
+  const SONGS = [
+    { n: 'Kortjakje', e: '⭐', t: 'C C G G A A G2 | F F E E D D C2 | G G F F E E D2 | G G F F E E D2 | C C G G A A G2 | F F E E D D C2' },
+    { n: 'Alle eendjes', e: '🦆', t: 'C D E F G2 G2 | A A A A G4 | A A A A G4 | F F F F E2 E2 | D D D D C4' },
+    { n: 'Vader Jacob', e: '🔔', t: 'C D E C | C D E C | E F G2 | E F G2 | Gh Ah Gh Fh E C | Gh Ah Gh Fh E C | c G c2 | c G c2' },
+    { n: 'Ode aan de vreugde', e: '🎉', t: 'E E F G | G F E D | C C D E | E1.5 Dh D2 | E E F G | G F E D | C C D E | D1.5 Ch C2' },
+  ];
+  const IDX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6, c: 7 };
+  function parse(t) {
+    const out = []; let ph = 0;
+    t.split(/\s+/).forEach((tok) => {
+      if (tok === '|') { ph++; return; }
+      const m = tok.match(/^([A-Gc])(h|[\d.]+)?$/); if (!m) return;
+      out.push({ k: IDX[m[1]], b: m[2] === 'h' ? 0.5 : m[2] ? +m[2] : 1, ph });
+    });
+    return out;
+  }
+
+  const keysEl = document.getElementById('keys'), songsEl = document.getElementById('songs'), statusEl = document.getElementById('status');
+  const progEl = document.getElementById('prog'), progI = progEl.firstElementChild, endEl = document.getElementById('end');
+  KEYS.forEach((k, i) => keysEl.insertAdjacentHTML('beforeend', `<button class="key" data-i="${i}" style="--k:${k.c}" aria-label="${k.n}"><i>${k.e}</i><b>${k.n}</b></button>`));
+  const keyEls = [...keysEl.children];
+  SONGS.forEach((s, i) => {
+    const b = document.createElement('button'); b.textContent = `${s.e} ${s.n}`;
+    b.addEventListener('click', () => { A.play('tap'); startSong(i); }); songsEl.appendChild(b);
+  });
+
+  let inst = 0, mode = 'free', diff = 0, song = -1, notes = [], pos = 0, phase = 'idle', hits = 0, misses = 0, hitCur = false, timers = [], idleT;
+  const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); return id; };
+  const clearAll = () => { timers.forEach(clearTimeout); timers = []; clearTimeout(idleT); };
+
+  function sound(i, vol = 1) {
+    const f = A.hz(KEYS[i].s), t = A.now();
+    if (inst === 0) { A.osc('triangle', f, 0, t, 0.9, 0.45 * vol); A.osc('sine', f * 2, 0, t, 0.5, 0.14 * vol); A.osc('sine', f * 3, 0, t, 0.22, 0.05 * vol); }
+    else if (inst === 1) { A.osc('sine', f * 2, 0, t, 0.42, 0.5 * vol); A.osc('sine', f * 8, 0, t, 0.05, 0.12 * vol); A.noise(t, 0.02, 0.12 * vol, 'bandpass', f * 6, 3); }
+    else { A.osc('sine', f * 2, 0, t, 1.6, 0.32 * vol); A.osc('sine', f * 2 * 2.76, 0, t, 0.8, 0.1 * vol); A.osc('sine', f * 2 * 5.4, 0, t, 0.35, 0.05 * vol); }
+  }
+  function flash(i) { const k = keyEls[i]; k.classList.add('on'); setTimeout(() => k.classList.remove('on'), 160); }
+  function wig(el) { el.classList.remove('wig'); void el.offsetWidth; el.classList.add('wig'); }
+  function light(i) { keyEls.forEach((k, j) => k.classList.toggle('next', j === i)); }
+  function progress() { progI.style.width = (notes.length ? pos / notes.length * 100 : 0) + '%'; }
+  function status(text, replay) {
+    statusEl.innerHTML = `<span>${text}</span>${replay ? '<button class="ib" id="replay" aria-label="Nog eens luisteren">👂</button>' : ''}`;
+    if (replay) document.getElementById('replay').addEventListener('click', () => { A.play('tap'); replayPhrase(); });
+  }
+  function sparkle(i) {
+    if (P.calm) return;
+    const r = keyEls[i].getBoundingClientRect(); A.burst(r.x + r.width / 2, r.y + r.height * 0.4, ['⭐', '✨', '🎵'], 3);
+  }
+
+  /* ---------- input: tap, or slide a finger across the keys ---------- */
+  const active = new Map();
+  function keyAt(x, y) { const el = document.elementFromPoint(x, y), k = el && el.closest && el.closest('.key'); return k ? +k.dataset.i : -1; }
+  keysEl.addEventListener('pointerdown', (e) => { e.preventDefault(); const i = keyAt(e.clientX, e.clientY); active.set(e.pointerId, i); if (i >= 0) press(i); });
+  keysEl.addEventListener('pointermove', (e) => {
+    if (!active.has(e.pointerId)) return;
+    const i = keyAt(e.clientX, e.clientY);
+    if (i !== active.get(e.pointerId)) { active.set(e.pointerId, i); if (i >= 0) press(i); }
+  });
+  ['pointerup', 'pointercancel'].forEach((ev) => keysEl.addEventListener(ev, (e) => active.delete(e.pointerId)));
+
+  function press(i) {
+    sound(i); flash(i);
+    if (mode !== 'song' || !notes.length || phase === 'done') return;
+    if (diff === 0) easyPress(i); else if (diff === 1) midPress(i); else hardPress(i);
+  }
+
+  /* ---------- easy: the key lights up and waits ---------- */
+  function easyNext() {
+    if (pos >= notes.length) return later(finish, 400);
+    light(notes[pos].k); progress();
+    clearTimeout(idleT);
+    idleT = setTimeout(function hint() { if (phase !== 'play') return; const k = notes[pos].k; wig(keyEls[k]); sound(k, 0.3); idleT = setTimeout(hint, 4000); }, 4000);
+  }
+  function easyPress(i) {
+    if (phase !== 'play') return;
+    if (i === notes[pos].k) { hits++; sparkle(i); pos++; light(-1); progress(); later(easyNext, 120); }
+    else wig(keyEls[notes[pos].k]);
+  }
+
+  /* ---------- medium: the song keeps a steady beat, you play along ---------- */
+  const MID_BEAT = 650;
+  function midStart() {
+    phase = 'count'; light(-1);
+    [3, 2, 1].forEach((n, j) => later(() => { status(`Klaar? ${n}…`); A.osc('square', 1200, 0, A.now(), 0.03, 0.12); }, j * MID_BEAT));
+    later(() => { phase = 'play'; status('Speel mee! 🎵'); midStep(0); }, 3 * MID_BEAT);
+  }
+  function midStep(j) {
+    if (j >= notes.length) { light(-1); pos = notes.length; progress(); return later(finish, 500); }
+    pos = j; hitCur = false; const n = notes[j];
+    light(n.k); progress(); sound(n.k, 0.3); // soft backing so the tune keeps going
+    later(() => { if (!hitCur) misses++; midStep(j + 1); }, n.b * MID_BEAT);
+  }
+  function midPress(i) {
+    if (phase !== 'play' || hitCur) return;
+    if (i === notes[pos].k) { hitCur = true; hits++; keyEls[i].classList.remove('next'); sparkle(i); }
+  }
+
+  /* ---------- hard: listen to a phrase, then play it from memory ---------- */
+  const HARD_BEAT = 520;
+  let curPh = 0;
+  function phraseStart(ph) { return notes.findIndex((n) => n.ph === ph); }
+  function hardDemo() {
+    phase = 'demo'; light(-1); status('Luister goed… 👂');
+    const start = phraseStart(curPh); pos = start; progress();
+    let t = 500;
+    for (let j = start; j < notes.length && notes[j].ph === curPh; j++) {
+      const k = notes[j].k; later(() => { sound(k); flash(k); }, t); t += notes[j].b * HARD_BEAT;
+    }
+    later(() => { phase = 'play'; status('Nu jij! 🎹', true); }, t + 250);
+  }
+  function replayPhrase() { if (phase !== 'play') return; clearAll(); hardDemo(); }
+  function hardPress(i) {
+    if (phase !== 'play') return;
+    const n = notes[pos];
+    if (i === n.k) {
+      light(-1); hits++; pos++; progress();
+      if (pos >= notes.length) { phase = 'done'; return later(finish, 500); }
+      if (notes[pos].ph !== n.ph) { phase = 'wait'; status('Goed zo! 👏'); sparkle(i); curPh = notes[pos].ph; later(hardDemo, 1100); }
+    } else { misses++; light(n.k); } // after a miss, show the right key
+  }
+
+  /* ---------- songs ---------- */
+  function startSong(i) {
+    clearAll(); endEl.hidden = true; song = i; notes = parse(SONGS[i].t); pos = 0; hits = 0; misses = 0; curPh = 0; progress();
+    [...songsEl.children].forEach((b, j) => b.classList.toggle('sel', j === i));
+    if (diff === 0) { phase = 'play'; status('Druk op de toets met de pijl ⬇️'); easyNext(); }
+    else if (diff === 1) midStart();
+    else hardDemo();
+  }
+  function finish() {
+    phase = 'done'; clearAll(); light(-1);
+    const total = notes.length;
+    const stars = diff === 0 ? 3 : diff === 1 ? (hits / total >= 0.85 ? 3 : hits / total >= 0.6 ? 2 : 1) : (misses <= 1 ? 3 : misses <= 4 ? 2 : 1);
+    document.getElementById('stars').textContent = '⭐'.repeat(stars);
+    document.getElementById('endSong').textContent = `${SONGS[song].e} ${SONGS[song].n}`;
+    A.play('win'); if (!P.calm) A.confetti(); A.say('Goed gespeeld!');
+    setTimeout(() => { endEl.hidden = false; }, 600);
+  }
+  document.getElementById('again').addEventListener('click', () => { A.play('tap'); startSong(song); });
+  document.getElementById('other').addEventListener('click', () => { A.play('tap'); endEl.hidden = true; idle(); });
+  function idle() { clearAll(); notes = []; phase = 'idle'; light(-1); progress(); [...songsEl.children].forEach((b) => b.classList.remove('sel')); status('Kies een liedje 👆'); }
+
+  function setMode(m) {
+    mode = m; idle();
+    songsEl.hidden = statusEl.hidden = progEl.hidden = m !== 'song';
+    document.getElementById('mFree').classList.toggle('sel', m === 'free');
+    document.getElementById('mSong').classList.toggle('sel', m === 'song');
+  }
+  document.getElementById('mFree').addEventListener('click', () => { A.play('tap'); setMode('free'); });
+  document.getElementById('mSong').addEventListener('click', () => { A.play('tap'); setMode('song'); });
+  const instBtn = document.getElementById('inst');
+  instBtn.addEventListener('click', () => { inst = (inst + 1) % INST.length; instBtn.textContent = INST[inst].e; sound(4); A.say(INST[inst].n); });
+
+  function setDiff(d) { diff = d; if (mode === 'song' && song >= 0 && notes.length) startSong(song); }
+  A.levelButton(bar, LVL, setDiff);
+  A.start({ emoji: '🎹', title: 'Piano', hint: 'Speel vrij, of kies Liedjes en volg de pijl!', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

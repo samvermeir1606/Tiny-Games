@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Patronen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { display: flex; flex-direction: column; align-items: center; padding: 0 12px 16px; }
+  #score { font-size: 22px; font-weight: 900; margin: 2px 0; }
+  #q { font-size: 20px; font-weight: 800; text-align: center; margin: 4px 0 10px; min-height: 28px; }
+  #rowWrap { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; }
+  #row {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 12px; border-radius: 24px;
+    background: rgba(255,255,255,.14); max-width: 100%;
+  }
+  .it {
+    width: var(--s); height: var(--s); border-radius: 16px; background: #fff; display: grid; place-items: center;
+    box-shadow: inset 0 -5px 0 rgba(0,0,0,.1), 0 4px 0 rgba(0,0,0,.25); font-size: calc(var(--s) * .62); line-height: 1;
+    animation: popin .3s backwards;
+  }
+  .it svg { width: 78%; height: 78%; overflow: visible; }
+  .it.gap { background: rgba(255,255,255,.25); border: 4px dashed #fff; box-shadow: none; font-size: calc(var(--s) * .5); color: #fff; font-weight: 900; }
+  .it.gap.hot { background: rgba(255,210,63,.55); }
+  .it.gap.filled { background: #c9f7c9; border: 0; animation: happy .5s; }
+  @keyframes popin { from { scale: .2; opacity: 0; } }
+  @keyframes happy { 50% { scale: 1.2; } }
+  #choices { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; padding: 10px 0 4px; min-height: 110px; }
+  .ch {
+    width: var(--c); height: var(--c); border-radius: 22px; background: #fff; display: grid; place-items: center;
+    font-size: calc(var(--c) * .6); line-height: 1; box-shadow: inset 0 -6px 0 rgba(0,0,0,.12), 0 6px 0 rgba(0,0,0,.28); touch-action: none;
+  }
+  .ch svg { width: 75%; height: 75%; overflow: visible; pointer-events: none; }
+  .ch.wrong { opacity: .35; }
+  .ch.ghost { position: fixed; z-index: 40; pointer-events: none; scale: 1.1; margin: 0; }
+  .ch.lift { opacity: .3; }
+  html.ar-calm .it { animation: none; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="score">⭐ 0</div>
+  <div id="q">Wat komt er op het vraagteken?</div>
+  <div id="rowWrap"><div id="row"></div></div>
+  <div id="choices"></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, P = A.prefs || {};
+  const bar = A.header('Patronen');
+  const LVL = { key: 'patterns', levels: ['Twee dingen om en om', 'Langere patronen', 'Lastige patronen & vormen'] };
+  const SETS = [
+    ['🍎', '🍌', '🍇', '🍓', '🍊', '🥝'],
+    ['🐶', '🐱', '🐸', '🐵', '🐷', '🐮'],
+    ['🚗', '🚌', '🚲', '🚀', '🚂', '⛵'],
+    ['☀️', '🌙', '⭐', '☁️', '🌈', '❄️'],
+  ];
+  // colour + shape tokens: colour and shape always change together, so shape alone is enough to solve them
+  const SHAPES = [
+    { sh: 'circle', c: '#ff3b3b' }, { sh: 'square', c: '#2d7dff' }, { sh: 'triangle', c: '#ffd21f' },
+    { sh: 'star', c: '#2fbf4f' }, { sh: 'heart', c: '#ff6bb5' }, { sh: 'diamond', c: '#a24bff' },
+  ];
+  const PATH = {
+    circle: '<circle cx="50" cy="50" r="44"/>',
+    square: '<rect x="8" y="8" width="84" height="84" rx="8"/>',
+    triangle: '<polygon points="50,6 95,90 5,90"/>',
+    star: '<polygon points="50,4 61,37 96,37 68,58 79,92 50,71 21,92 32,58 4,37 39,37"/>',
+    heart: '<path d="M50 90 C10 62 2 40 14 22 C26 6 46 12 50 28 C54 12 74 6 86 22 C98 40 90 62 50 90Z"/>',
+    diamond: '<polygon points="50,4 94,50 50,96 6,50"/>',
+  };
+  const render = (t) => (typeof t === 'string' ? t : `<svg viewBox="0 0 100 100"><g fill="${t.c}" stroke="rgba(0,0,0,.25)" stroke-width="4">${PATH[t.sh]}</g></svg>`);
+  const same = (a, b) => a === b;
+
+  const rowEl = document.getElementById('row'), choicesEl = document.getElementById('choices'), scoreEl = document.getElementById('score'), qEl = document.getElementById('q');
+  let diff = 0, score = 0, seq, miss, answer, locked = true, gapEl, rounds = 0;
+
+  // pattern units: letters index into the chosen tokens
+  const UNITS = [['AB'], ['AAB', 'ABB', 'ABC'], ['ABCD', 'AABB', 'ABAC', 'ABCB', 'grow']];
+  function makeRound() {
+    const unit = A.rand(UNITS[diff]);
+    const useShapes = diff === 2 ? Math.random() < 0.5 : diff === 1 && Math.random() < 0.25;
+    const pool = useShapes ? SHAPES : A.rand(SETS);
+    const toks = A.shuffle(pool).slice(0, 4);
+    let s = [];
+    if (unit === 'grow') { // A B, A B B, A B B B …
+      for (let n = 1; s.length < 9; n++) { s.push(toks[0]); for (let k = 0; k < n; k++) s.push(toks[1]); }
+      s = s.slice(0, 9);
+    } else {
+      const u = [...unit].map((ch) => toks[ch.charCodeAt(0) - 65]), p = u.length;
+      const len = diff === 0 ? 6 : diff === 1 ? 2 * p + 1 + ((Math.random() * p) | 0) : Math.min(10, 3 * p);
+      for (let i = 0; i < len; i++) s.push(u[i % p]);
+    }
+    seq = s;
+    const firstFree = unit === 'grow' ? 4 : Math.min(seq.length - 1, unit.length * 2 - 1 + (diff === 2 ? 0 : 1));
+    miss = diff === 2 ? firstFree + ((Math.random() * (seq.length - firstFree)) | 0) : seq.length - 1;
+    answer = seq[miss];
+    // choices: the answer, the other pattern items, then extras from the same set
+    const nCh = diff === 0 ? (score >= 4 ? 3 : 2) : diff === 1 ? (score >= 4 ? 4 : 3) : 4;
+    const used = [...new Set(seq)].filter((t) => !same(t, answer));
+    const extra = A.shuffle(pool.filter((t) => !seq.includes(t)));
+    return A.shuffle([answer, ...[...A.shuffle(used), ...extra].slice(0, nCh - 1)]);
+  }
+
+  function sizeRow() {
+    const W = Math.min(innerWidth, 900) - 48, n = seq.length, portrait = innerHeight > innerWidth;
+    const perRow = portrait && n > 6 ? Math.ceil(n / 2) : n;
+    const s = Math.max(40, Math.min(diff === 0 ? 110 : 90, Math.floor(W / perRow) - 8));
+    rowEl.style.setProperty('--s', s + 'px'); rowEl.style.maxWidth = (perRow * (s + 6) + 24) + 'px';
+    const c = Math.max(70, Math.min(110, Math.floor((Math.min(innerWidth, 600) - 40) / 4) - 14));
+    choicesEl.style.setProperty('--c', c + 'px');
+  }
+
+  function round() {
+    const opts = makeRound();
+    rowEl.innerHTML = ''; choicesEl.innerHTML = '';
+    seq.forEach((t, i) => {
+      const d = document.createElement('div'); d.className = 'it' + (i === miss ? ' gap' : '');
+      d.style.animationDelay = (P.calm ? 0 : i * 0.08) + 's';
+      d.innerHTML = i === miss ? '❓' : render(t); rowEl.appendChild(d);
+      if (i === miss) gapEl = d;
+    });
+    if (!P.calm) seq.forEach((t, i) => { if (i < miss) setTimeout(() => A.play('step', i), i * 80); });
+    opts.forEach((t) => {
+      const b = document.createElement('button'); b.className = 'ch'; b.innerHTML = render(t); b.tok = t;
+      b.setAttribute('aria-label', typeof t === 'string' ? t : t.sh);
+      choicesEl.appendChild(b);
+    });
+    sizeRow(); locked = false;
+    qEl.textContent = 'Wat komt er op het vraagteken?';
+    if (rounds++ === 0) setTimeout(() => A.say('Wat komt er op het vraagteken?'), 300);
+  }
+
+  function pick(b) {
+    if (locked || b.classList.contains('wrong')) return;
+    if (same(b.tok, answer)) {
+      locked = true; score++; scoreEl.textContent = '⭐ ' + score;
+      gapEl.innerHTML = render(answer); gapEl.classList.add('filled'); b.style.visibility = 'hidden';
+      A.play('ding'); const r = gapEl.getBoundingClientRect(); if (!P.calm) A.burst(r.x + r.width / 2, r.y + r.height / 2, ['⭐', '✨', '💖'], 7);
+      qEl.textContent = A.rand(['Goed zo! 🎉', 'Knap gedaan! 👏', 'Super! ⭐']);
+      if (score % 5 === 0) { if (!P.calm) A.confetti(30); setTimeout(() => A.play('win'), 300); }
+      setTimeout(round, 1500);
+    } else { b.classList.add('wrong', 'shake'); A.play('wrong'); qEl.textContent = 'Kijk nog eens goed 👀'; }
+  }
+
+  // tap a choice, or drag it onto the question mark
+  let drag = null;
+  const overGap = (x, y) => { const r = gapEl.getBoundingClientRect(), m = 30; return x > r.left - m && x < r.right + m && y > r.top - m && y < r.bottom + m; };
+  choicesEl.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('.ch'); if (!b || locked || b.classList.contains('wrong')) return;
+    const r = b.getBoundingClientRect();
+    drag = { b, id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, ghost: null, moved: false };
+    b.setPointerCapture(e.pointerId);
+  });
+  choicesEl.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 10) {
+      drag.moved = true; const g = drag.b.cloneNode(true); g.classList.add('ghost'); g.tok = drag.b.tok; document.body.appendChild(g); drag.ghost = g; drag.b.classList.add('lift');
+    }
+    if (drag.ghost) {
+      drag.ghost.style.left = (e.clientX - drag.dx) + 'px'; drag.ghost.style.top = (e.clientY - drag.dy) + 'px';
+      gapEl.classList.toggle('hot', overGap(e.clientX, e.clientY));
+    }
+  });
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null; gapEl.classList.remove('hot');
+    if (d.ghost) d.ghost.remove(); d.b.classList.remove('lift');
+    if (!d.moved || overGap(e.clientX, e.clientY)) pick(d.b);
+  }
+  choicesEl.addEventListener('pointerup', endDrag); choicesEl.addEventListener('pointercancel', (e) => { if (drag && drag.ghost) drag.ghost.remove(); if (drag) drag.b.classList.remove('lift'); drag = null; });
+  addEventListener('resize', () => { if (seq) sizeRow(); });
+
+  function setDiff(d) { diff = d; score = 0; rounds = 0; scoreEl.textContent = '⭐ 0'; round(); }
+  A.levelButton(bar, LVL, setDiff);
+  A.start({ emoji: '🍎', title: 'Patronen', hint: 'Kijk naar de rij. Wat komt er op het vraagteken?', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

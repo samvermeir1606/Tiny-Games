@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Tuintje</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  body { --sky1: #6ec6ff; --sky2: #bfe9ff; background: linear-gradient(180deg, var(--sky1), var(--sky2) 30%, #7cc95a 30%, #5aa83f) fixed; transition: background 1s; }
+  body.dusk { --sky1: #ff8a5c; --sky2: #ffc48a; }
+  body.night { --sky1: #0d1440; --sky2: #2b3a7a; background: linear-gradient(180deg, var(--sky1), var(--sky2) 30%, #2f5a35 30%, #24472a) fixed; }
+  .topbar h1 { text-shadow: 0 2px 4px rgba(0,0,0,.35); }
+  .stage { display: flex; flex-direction: column; }
+  #sky { position: relative; height: 54px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; padding: 0 70px; }
+  #sun { position: absolute; right: 16px; top: 2px; font-size: 40px; animation: sunspin 12s linear infinite; }
+  body.night #sun { animation: none; }
+  @keyframes sunspin { to { rotate: 360deg; } }
+  #stars { position: absolute; left: 14px; top: 6px; font-size: 16px; letter-spacing: 8px; display: none; }
+  body.night #stars { display: block; }
+  #msg { text-align: center; font-weight: 900; font-size: 17px; text-shadow: 0 2px 4px rgba(0,0,0,.4); line-height: 1.15; }
+  #main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #gwrap { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; padding: 6px 12px; }
+  #garden {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 10px;
+    padding: 10px; border-radius: 26px; background: #8a5a2b; box-shadow: inset 0 -8px 0 rgba(0,0,0,.2), 0 6px 0 rgba(0,0,0,.25);
+  }
+  .plot {
+    position: relative; border-radius: 18px; container-type: size; overflow: visible;
+    background: repeating-linear-gradient(0deg, #6b3f1d 0 10px, #5c3416 10px 20px); box-shadow: inset 0 4px 0 rgba(0,0,0,.25);
+    transition: background .4s;
+  }
+  .plot.wet { background: repeating-linear-gradient(0deg, #4a2a12 0 10px, #3d220e 10px 20px); }
+  .plot.wet::after { content: '💧'; position: absolute; left: 6%; bottom: 4%; font-size: 22cqmin; opacity: .85; }
+  .plant { position: absolute; inset: 0; display: grid; place-items: center; font-size: 62cqmin; line-height: 1; transition: transform .35s, filter .35s; pointer-events: none; }
+  .plant.s0 { font-size: 30cqmin; }
+  .plant.s1 { font-size: 46cqmin; }
+  .plant.s2 { font-size: 56cqmin; }
+  .plant.grow { animation: grow .5s; }
+  @keyframes grow { 0% { scale: .4; } 60% { scale: 1.25; } 100% { scale: 1; } }
+  .plant.sway { animation: sway 2.6s ease-in-out infinite; transform-origin: 50% 90%; }
+  @keyframes sway { 50% { rotate: 5deg; } }
+  .plot.droop .plant { transform: rotate(-16deg) scale(.88); filter: saturate(.45) brightness(.9); transform-origin: 50% 95%; }
+  .plot.droop::before { content: '💧?'; position: absolute; right: 4%; top: 2%; font-size: 17cqmin; font-weight: 900; color: #fff; z-index: 2; animation: bob 1.4s ease-in-out infinite; }
+  @keyframes bob { 50% { translate: 0 -4px; } }
+  .apples { position: absolute; inset: 0; pointer-events: none; }
+  .apples i { position: absolute; font-style: normal; font-size: 18cqmin; }
+  .wiggle { animation: shake .35s; }
+  .critter { position: absolute; left: 0; top: 0; font-size: 30px; pointer-events: none; z-index: 5; will-change: transform; }
+  .drop { position: fixed; pointer-events: none; z-index: 40; font-size: 20px; animation: dropfall .6s ease-in forwards; }
+  @keyframes dropfall { to { transform: translateY(46px) scale(.6); opacity: 0; } }
+  #cursor { position: fixed; z-index: 45; pointer-events: none; font-size: 54px; transform: translate(-30%, -90%) rotate(-25deg); display: none; filter: drop-shadow(0 4px 3px rgba(0,0,0,.3)); }
+  .flyer { position: fixed; z-index: 45; pointer-events: none; font-size: 40px; transition: transform .7s cubic-bezier(.5,-0.4,.6,1), opacity .7s; }
+  #side { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 12px; }
+  #seeds, #tray { display: flex; gap: 8px; justify-content: center; }
+  #seeds { flex-wrap: wrap; }
+  #seeds[hidden] { display: none; }
+  .tool, .seed {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 20px;
+    background: rgba(255,255,255,.25); font-weight: 800; font-size: 12px; text-shadow: 0 1px 2px rgba(0,0,0,.35);
+    box-shadow: 0 4px 0 rgba(0,0,0,.25);
+  }
+  .tool { width: 74px; height: 74px; }
+  .tool span { font-size: 36px; line-height: 1.05; text-shadow: none; }
+  .seed { width: 50px; height: 58px; font-size: 10px; }
+  #seeds { gap: 5px; }
+  .seed span { font-size: 28px; line-height: 1.05; text-shadow: none; }
+  .tool.on, .seed.on { background: #ffd23f; color: #4a2a7a; text-shadow: none; box-shadow: 0 4px 0 #c9971a; outline: 3px solid #fff; }
+  .ar-big .tool { width: 90px; height: 90px; } .ar-big .tool span { font-size: 44px; }
+  .ar-big .seed { width: 66px; height: 70px; } .ar-big .seed span { font-size: 34px; }
+  #basketBtn { position: relative; }
+  #basketBtn b { position: absolute; right: -4px; top: -4px; min-width: 22px; height: 22px; border-radius: 11px; background: #ff4f6d; font-size: 13px; display: grid; place-items: center; padding: 0 5px; }
+  #basketBtn b:empty { display: none; }
+  #bag .items { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 360px; margin: 0 auto 18px; }
+  #bag .items div { background: rgba(255,255,255,.18); border-radius: 18px; padding: 8px 14px; font-size: 34px; font-weight: 900; }
+  #bag .items small { font-size: 22px; }
+  #bag .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  @media (orientation: landscape) {
+    #main { flex-direction: row; }
+    #side { flex-direction: row; padding: 4px 12px 10px 0; align-items: center; }
+    #seeds, #tray { flex-direction: column; }
+    #seeds { flex-wrap: wrap; max-height: 100%; }
+    #sky { height: 44px; }
+    #sun { right: auto; left: 70px; font-size: 32px; }
+  }
+  .ar-calm .plant.sway { animation: none; }
+  @media (orientation: landscape) and (max-height: 500px) {
+    .tool { width: 60px; height: 60px; font-size: 11px; } .tool span { font-size: 28px; }
+    .seed { width: 46px; height: 50px; } .seed span { font-size: 24px; }
+    .ar-big .tool { width: 68px; height: 68px; }
+  }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="sky"><div id="stars">⭐ ✨ ⭐</div><div id="msg"></div><div id="sun">☀️</div></div>
+  <div id="main">
+    <div id="gwrap"><div id="garden"></div></div>
+    <div id="side">
+      <div id="seeds" hidden></div>
+      <div id="tray">
+        <button class="tool" data-t="seed"><span>🌰</span>Zaadjes</button>
+        <button class="tool" data-t="water"><span>🚿</span>Water</button>
+        <button class="tool" data-t="sun"><span>☀️</span>Zon</button>
+        <button class="tool" data-t="basket"><span>🧺</span>Plukken</button>
+      </div>
+    </div>
+  </div>
+</div></div>
+<div id="cursor"></div>
+<div class="overlay soft" id="bag" hidden><div>
+  <div class="big">🧺</div><h1>Mijn mandje</h1>
+  <p id="bagEmpty">Je mandje is nog leeg. Pluk wat er gegroeid is!</p>
+  <div class="items" id="bagItems"></div>
+  <div class="row"><button class="btn" id="bagClose">Terug naar de tuin</button><button class="btn alt" id="bagReset">🔄 Nieuwe tuin</button></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, P = A.prefs || {};
+  const bar = A.header('Tuintje', { extra: '<button class="ib" id="basketBtn" aria-label="Mijn mandje">🧺<b></b></button>' });
+  const SEEDS = [
+    { id: 'tulp', n: 'Tulp', e: '🌷', flower: true },
+    { id: 'zon', n: 'Zonnebloem', e: '🌻', flower: true },
+    { id: 'wortel', n: 'Wortel', e: '🥕' },
+    { id: 'aardbei', n: 'Aardbei', e: '🍓' },
+    { id: 'tomaat', n: 'Tomaat', e: '🍅' },
+    { id: 'appel', n: 'Appelboom', e: '🍎', tree: true },
+  ];
+  const SEED = Object.fromEntries(SEEDS.map((s) => [s.id, s]));
+  const N = 9, KEY = 'garden-v1';
+  const AWAY_STEP = 3 * 60 * 1000;   // while you're away: one growth stage per 3 minutes
+  const GROW_MS = 2600;              // after watering, a plant grows one stage after this long
+  const WET_MS = 9000;               // soil stays wet this long on a fully grown plant
+  const THIRSTY_MS = 75 * 1000;      // without water for this long a plant droops a bit (never dies)
+  const gardenEl = document.getElementById('garden'), gwrap = document.getElementById('gwrap'), msgEl = document.getElementById('msg');
+  const seedsEl = document.getElementById('seeds'), cursor = document.getElementById('cursor');
+  const basketBtn = document.getElementById('basketBtn');
+
+  const blank = () => ({ plots: Array(N).fill(null), basket: {}, t: Date.now() });
+  function load() {
+    try { const s = JSON.parse(A.ls.get(KEY)); if (s && Array.isArray(s.plots) && s.plots.length === N) { s.basket = s.basket || {}; return s; } } catch (e) {}
+    return blank();
+  }
+  let st = load();
+  const save = () => { st.t = Date.now(); A.ls.set(KEY, JSON.stringify(st)); };
+
+  // the garden kept growing while nobody was looking
+  let grewAway = 0;
+  (() => {
+    const now = Date.now(), steps = Math.floor((now - (st.t || now)) / AWAY_STEP);
+    st.plots.forEach((p) => {
+      if (!p) return;
+      if (steps > 0) { const ns = Math.min(3, p.s + steps); if (ns > p.s) { grewAway++; p.s = ns; } p.wet = false; }
+      p.dry = now; // fresh start: nothing droops right away
+    });
+    save();
+  })();
+
+  /* ---------- sounds ---------- */
+  const sfx = {
+    water() { A.noise(A.now(), 0.22, 0.12, 'bandpass', 2600, 0.7); },
+    grow() { const t = A.now(); A.osc('sine', 480, 980, t, 0.2, 0.3); A.osc('triangle', 720, 1440, t + 0.09, 0.2, 0.18); },
+    sparkle() { const t = A.now(); [0, 4, 7, 12].forEach((s, i) => A.osc('sine', A.hz(s, 784), 0, t + i * 0.07, 0.18, 0.18)); },
+    harvest() { A.play('pop', 30); setTimeout(() => A.play('ding'), 120); },
+    nope() { A.play('boing'); },
+  };
+
+  /* ---------- rendering ---------- */
+  gardenEl.innerHTML = Array.from({ length: N }, (_, i) => `<div class="plot" data-i="${i}"><div class="plant"></div></div>`).join('');
+  const plotEls = [...gardenEl.children];
+  function plantFace(p) {
+    const S = SEED[p.k];
+    if (p.s === 0) return '🌰';
+    if (p.s === 1) return '🌱';
+    if (p.s === 2) return S.tree ? '🌳' : '🌿';
+    return S.tree ? '🌳' : S.e;
+  }
+  function renderPlot(i, grew) {
+    const p = st.plots[i], el = plotEls[i], pl = el.firstChild;
+    el.classList.toggle('wet', !!(p && p.wet));
+    el.classList.toggle('droop', !!(p && !p.wet && Date.now() - p.dry > THIRSTY_MS));
+    el.querySelector('.apples')?.remove();
+    if (!p) { pl.textContent = ''; pl.className = 'plant'; return; }
+    pl.textContent = plantFace(p);
+    pl.className = `plant s${p.s}${p.s === 3 && !P.calm ? ' sway' : ''}`;
+    if (grew) { pl.classList.remove('sway'); void pl.offsetWidth; pl.classList.add('grow'); setTimeout(() => { pl.classList.remove('grow'); if (p.s === 3 && !P.calm) pl.classList.add('sway'); }, 520); }
+    if (p.s === 3 && SEED[p.k].tree) {
+      el.insertAdjacentHTML('beforeend', '<div class="apples"><i style="left:28%;top:22%">🍎</i><i style="left:52%;top:14%">🍎</i><i style="left:44%;top:38%">🍎</i></div>');
+    }
+  }
+  const renderAll = () => { plotEls.forEach((_, i) => renderPlot(i)); paintBasket(); };
+  function paintBasket() { const n = Object.values(st.basket).reduce((a, b) => a + b, 0); basketBtn.querySelector('b').textContent = n ? n : ''; }
+
+  function fit() {
+    const r = gwrap.getBoundingClientRect(), s = Math.max(180, Math.floor(Math.min(r.width - 24, r.height - 12)));
+    gardenEl.style.width = gardenEl.style.height = Math.min(s, 560) + 'px';
+  }
+  addEventListener('resize', () => { fit(); });
+
+  let msgT;
+  function say(text, speak) { msgEl.textContent = text; clearTimeout(msgT); msgT = setTimeout(() => { msgEl.textContent = hintFor(tool); }, 3500); if (speak) A.say(text.replace(/[^\p{L}\p{N}\s!?.,']/gu, '')); }
+
+  /* ---------- tools ---------- */
+  let tool = 'seed', seed = 'tulp';
+  const HINTS = { seed: 'Tik op de grond om te planten', water: 'Veeg over de plantjes om water te geven', sun: 'Laat de zon schijnen op natte plantjes', basket: 'Tik op wat klaar is om te plukken' };
+  const hintFor = (t) => HINTS[t];
+  seedsEl.innerHTML = SEEDS.map((s) => `<button class="seed" data-s="${s.id}" aria-label="${s.n}"><span>${s.e}</span>${s.n.length > 8 ? s.n.slice(0, 7) + '.' : s.n}</button>`).join('');
+  function setTool(t) {
+    tool = t;
+    document.querySelectorAll('.tool').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+    seedsEl.hidden = t !== 'seed';
+    msgEl.textContent = hintFor(t);
+    requestAnimationFrame(fit);
+  }
+  function setSeed(s) { seed = s; document.querySelectorAll('.seed').forEach((b) => b.classList.toggle('on', b.dataset.s === s)); }
+  document.getElementById('tray').addEventListener('click', (e) => { const b = e.target.closest('.tool'); if (!b) return; A.play('tap'); setTool(b.dataset.t); });
+  seedsEl.addEventListener('click', (e) => { const b = e.target.closest('.seed'); if (!b) return; A.play('tap'); setSeed(b.dataset.s); A.say(SEED[b.dataset.s].n); });
+
+  function center(i) { const r = plotEls[i].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }
+  function apply(i) {
+    const p = st.plots[i], now = Date.now(), el = plotEls[i];
+    if (tool === 'seed') {
+      if (p) { el.classList.remove('wiggle'); void el.offsetWidth; el.classList.add('wiggle'); return; }
+      st.plots[i] = { k: seed, s: 0, wet: false, dry: now }; A.play('place');
+      renderPlot(i, true); const [x, y] = center(i); A.burst(x, y, ['🟤', '✨'], 4);
+      if (!st.planted) { st.planted = 1; setTimeout(() => say('Goed zo! Geef het nu water 💧', true), 500); }
+    } else if (tool === 'water') {
+      sfx.water();
+      if (!p) return;
+      p.wet = true; p.wetAt = now; p.dry = now; renderPlot(i);
+    } else if (tool === 'sun') {
+      const [x, y] = center(i);
+      if (!p) return;
+      if (p.s < 3 && p.wet) { p.s++; p.wet = false; p.dry = now; sfx.sparkle(); renderPlot(i, true); A.burst(x, y, ['☀️', '✨', '⭐'], 6); }
+      else if (p.s < 3) { sfx.nope(); el.classList.remove('wiggle'); void el.offsetWidth; el.classList.add('wiggle'); say('Eerst water geven! 💧'); }
+      else { A.burst(x, y, ['✨'], 3); }
+    } else if (tool === 'basket') {
+      if (!p) return;
+      if (p.s < 3) { sfx.nope(); el.classList.remove('wiggle'); void el.offsetWidth; el.classList.add('wiggle'); say('Dat is nog niet klaar 🌱'); return; }
+      harvest(i);
+    }
+    save();
+  }
+  function harvest(i) {
+    const p = st.plots[i], S = SEED[p.k];
+    st.basket[p.k] = (st.basket[p.k] || 0) + 1;
+    if (S.tree) { p.s = 2; p.wet = false; p.dry = Date.now(); } else st.plots[i] = null;
+    renderPlot(i); sfx.harvest();
+    const [x, y] = center(i), b = basketBtn.getBoundingClientRect();
+    const f = document.createElement('div'); f.className = 'flyer'; f.textContent = S.e; f.style.left = (x - 20) + 'px'; f.style.top = (y - 24) + 'px';
+    document.body.appendChild(f);
+    requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transform = `translate(${b.left + b.width / 2 - x}px, ${b.top + b.height / 2 - y}px) scale(.5)`; f.style.opacity = '.3'; }));
+    setTimeout(() => { f.remove(); paintBasket(); basketBtn.classList.remove('wiggle'); void basketBtn.offsetWidth; basketBtn.classList.add('wiggle'); }, 720);
+    const total = Object.values(st.basket).reduce((a, c) => a + c, 0);
+    say(`Een ${S.n.toLowerCase()}! ${S.e}`, true);
+    if (total % 5 === 0 && !P.calm) { A.confetti(24); setTimeout(() => A.play('win'), 250); }
+  }
+
+  /* ---------- touch: tap or rub over plots ---------- */
+  let down = false, lastPlot = -1, lastDrop = 0;
+  const plotAt = (x, y) => { const el = document.elementFromPoint(x, y); const pl = el && el.closest && el.closest('.plot'); return pl ? +pl.dataset.i : -1; };
+  function drops(x, y) {
+    if (P.calm && Math.random() < 0.5) return;
+    for (let k = 0; k < 2; k++) { const d = document.createElement('span'); d.className = 'drop'; d.textContent = '💧'; d.style.left = (x - 10 + (Math.random() - 0.5) * 30) + 'px'; d.style.top = (y + Math.random() * 10) + 'px'; d.addEventListener('animationend', () => d.remove()); setTimeout(() => d.remove(), 1200); document.body.appendChild(d); }
+  }
+  function moveCursor(x, y) { cursor.style.left = x + 'px'; cursor.style.top = y + 'px'; }
+  gwrap.addEventListener('pointerdown', (e) => {
+    A.wake(); down = true; try { gwrap.setPointerCapture(e.pointerId); } catch (er) {} lastPlot = -1;
+    if (tool === 'water' || tool === 'sun') { cursor.textContent = tool === 'water' ? '🚿' : '☀️'; cursor.style.display = 'block'; moveCursor(e.clientX, e.clientY); }
+    handle(e.clientX, e.clientY);
+  });
+  gwrap.addEventListener('pointermove', (e) => { if (!down) return; moveCursor(e.clientX, e.clientY); handle(e.clientX, e.clientY); });
+  const up = () => { down = false; cursor.style.display = 'none'; };
+  gwrap.addEventListener('pointerup', up); gwrap.addEventListener('pointercancel', up);
+  function handle(x, y) {
+    if (tool === 'water') { const t = performance.now(); if (t - lastDrop > 70) { lastDrop = t; drops(x, y - 30); } }
+    const i = plotAt(x, y); if (i < 0 || i === lastPlot) return;
+    lastPlot = i; apply(i);
+  }
+
+  /* ---------- growing over time ---------- */
+  setInterval(() => {
+    const now = Date.now(); let changed = false;
+    st.plots.forEach((p, i) => {
+      if (!p) return;
+      if (p.wet && p.s < 3 && now - p.wetAt >= GROW_MS) { p.s++; p.wet = false; p.dry = now; changed = true; sfx.grow(); renderPlot(i, true); if (p.s === 3) { const [x, y] = center(i); A.burst(x, y, ['✨', '💖', '⭐'], P.calm ? 2 : 6); } }
+      else if (p.wet && p.s === 3 && now - p.wetAt >= WET_MS) { p.wet = false; changed = true; renderPlot(i); }
+      else {
+        const droop = !p.wet && now - p.dry > THIRSTY_MS;
+        if (droop !== plotEls[i].classList.contains('droop')) renderPlot(i);
+      }
+    });
+    if (changed) save();
+  }, 400);
+
+  /* ---------- butterflies and bees visit blooming flowers ---------- */
+  const critters = [];
+  function syncCritters() {
+    const blooms = st.plots.map((p, i) => (p && p.s === 3 && SEED[p.k].flower ? i : -1)).filter((i) => i >= 0);
+    const want = Math.min(blooms.length, P.calm ? 1 : 3);
+    while (critters.length < want) {
+      const c = document.createElement('div'); c.className = 'critter'; c.textContent = critters.length % 2 ? '🐝' : '🦋';
+      const r = gwrap.getBoundingClientRect(); const o = { el: c, x: Math.random() * r.width, y: -20, tx: 0, ty: 0, wait: 0, ph: Math.random() * 6 };
+      gwrap.appendChild(c); critters.push(o);
+    }
+    while (critters.length > want) critters.pop().el.remove();
+    return blooms;
+  }
+  let lastT = performance.now();
+  function frame(t) {
+    const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+    const blooms = syncCritters();
+    if (blooms.length) {
+      const gr = gwrap.getBoundingClientRect();
+      critters.forEach((c) => {
+        const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
+        if (d < 6) { c.wait -= dt; if (c.wait <= 0) { const i = A.rand(blooms), r = plotEls[i].getBoundingClientRect(); c.tx = r.left - gr.left + r.width * (0.3 + Math.random() * 0.4); c.ty = r.top - gr.top + r.height * (0.15 + Math.random() * 0.3); c.wait = 1 + Math.random() * 2; } }
+        else { const sp = Math.min(d, 90 * dt); c.x += dx / d * sp; c.y += dy / d * sp; }
+        c.ph += dt * 6;
+        c.el.style.transform = `translate(${c.x - 15}px, ${c.y - 15 + Math.sin(c.ph) * 5}px) scaleX(${dx < 0 ? -1 : 1})`;
+      });
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- day and night follow the real clock ---------- */
+  function sky() {
+    const h = new Date().getHours();
+    const night = h >= 20 || h < 6, dusk = !night && (h >= 18 || h < 8);
+    document.body.classList.toggle('night', night); document.body.classList.toggle('dusk', dusk);
+    document.getElementById('sun').textContent = night ? '🌙' : dusk ? '🌅' : '☀️';
+  }
+  sky(); setInterval(sky, 60000);
+
+  /* ---------- basket ---------- */
+  const bag = document.getElementById('bag');
+  let resetArm = false;
+  basketBtn.addEventListener('click', () => {
+    A.play('tap');
+    const items = SEEDS.filter((s) => st.basket[s.id]);
+    document.getElementById('bagItems').innerHTML = items.map((s) => `<div>${s.e} <small>× ${st.basket[s.id]}</small></div>`).join('');
+    document.getElementById('bagEmpty').hidden = items.length > 0;
+    resetArm = false; document.getElementById('bagReset').textContent = '🔄 Nieuwe tuin';
+    bag.hidden = false;
+  });
+  document.getElementById('bagClose').addEventListener('click', () => { A.play('tap'); bag.hidden = true; });
+  document.getElementById('bagReset').addEventListener('click', (e) => {
+    A.play('tap');
+    if (!resetArm) { resetArm = true; e.currentTarget.textContent = 'Zeker weten? Tik nog eens'; return; }
+    st = blank(); save(); renderAll(); bag.hidden = true; say('Een nieuwe tuin! Plant maar wat zaadjes 🌰', true);
+  });
+
+  setTool('seed'); setSeed('tulp'); renderAll(); fit(); requestAnimationFrame(frame);
+  addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+  A.start({ emoji: '🌻', title: 'Tuintje', hint: 'Plant zaadjes, geef water en pluk wat er groeit!', button: 'Naar de tuin!' }, () => {
+    fit();
+    if (grewAway) say('Je tuin is gegroeid terwijl je weg was! 🌧️🌱', true);
+    else if (!st.plots.some(Boolean)) say('Kies een zaadje en tik op de grond!', true);
+  });
+})();
+</script>
+</body>
+</html>

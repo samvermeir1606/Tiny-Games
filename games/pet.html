@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Mijn huisdiertje</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  body { background: linear-gradient(180deg, #ffb5c8 0 62%, #c98a5a 62% 100%) fixed; }
+  .topbar h1 { text-shadow: 0 2px 4px rgba(0,0,0,.35); }
+  .stage { display: flex; flex-direction: column; }
+  #needs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 0 12px 6px; }
+  .need { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.35); border-radius: 16px; padding: 4px 6px; }
+  .need i { font-style: normal; font-size: 24px; line-height: 1; }
+  .need .track { flex: 1; height: 12px; border-radius: 6px; background: rgba(0,0,0,.2); overflow: hidden; }
+  .need .fill { height: 100%; width: 50%; border-radius: 6px; background: #3ccf5a; transition: width .4s, background .4s; }
+  .need.mid .fill { background: #ffc531; } .need.low .fill { background: #ff8a3d; }
+  .need.low { animation: bob 1.3s ease-in-out infinite; }
+  .ar-cb .need .fill { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.35) 0 4px, transparent 4px 8px); }
+  @keyframes bob { 50% { translate: 0 -3px; } }
+  #room { flex: 1; min-height: 0; position: relative; container-type: size; overflow: hidden; }
+  #room::after { content: ''; position: absolute; inset: 0; background: rgba(10,10,50,.72); opacity: 0; transition: opacity 1.2s; pointer-events: none; z-index: 3; }
+  #room.dark::after { opacity: 1; }
+  #window { position: absolute; right: 5%; top: 5%; width: 18cqmin; height: 18cqmin; border-radius: 12px; border: 6px solid #fff; background: linear-gradient(#7fd3ff, #c9efff); display: grid; place-items: center; font-size: 9cqmin; }
+  #room.dark #window { background: linear-gradient(#0d1440, #2b3a7a); }
+  #rug { position: absolute; left: 50%; bottom: 9%; width: 70cqmin; height: 16cqmin; translate: -50% 0; border-radius: 50%; background: radial-gradient(#ff7eb6, #c44f8a); opacity: .8; }
+  #petBox { position: absolute; left: 50%; top: 57%; translate: -50% -50%; width: 58cqmin; height: 58cqmin; display: grid; place-items: center; z-index: 2; }
+  #pet { font-size: 46cqmin; line-height: 1; transition: transform .3s; filter: drop-shadow(0 8px 6px rgba(0,0,0,.25)); }
+  #pet.bounce { animation: bounce .6s; } @keyframes bounce { 30% { transform: translateY(-14%) scale(1.05, .95); } 60% { transform: translateY(0) scale(1.08, .9); } }
+  #pet.chomp { animation: chomp .5s; } @keyframes chomp { 25%, 75% { transform: scale(1.12, .86); } 50% { transform: scale(.94, 1.06); } }
+  #pet.wiggle { animation: wig .45s; } @keyframes wig { 20% { rotate: -10deg; } 40% { rotate: 10deg; } 60% { rotate: -7deg; } 80% { rotate: 6deg; } }
+  #pet.no { animation: no .6s; } @keyframes no { 20%, 60% { transform: translateX(-10%) rotate(-6deg); } 40%, 80% { transform: translateX(10%) rotate(6deg); } }
+  #pet.jump { animation: jump .7s; } @keyframes jump { 45% { transform: translateY(-38%) rotate(-8deg); } }
+  #pet.dry { animation: dry .9s; } @keyframes dry { 10%, 30%, 50%, 70% { rotate: -14deg; } 20%, 40%, 60%, 80% { rotate: 14deg; } }
+  #pet.asleep { animation: breathe 3s ease-in-out infinite; transform: rotate(-8deg); } @keyframes breathe { 50% { scale: 1.04 .97; } }
+  #mood { position: absolute; right: 0; top: 0; background: #fff; border-radius: 50%; width: 15cqmin; height: 15cqmin; display: grid; place-items: center; font-size: 8cqmin; box-shadow: 0 4px 0 rgba(0,0,0,.18); transition: scale .25s; z-index: 4; }
+  #mood::after { content: ''; position: absolute; left: -10%; bottom: -8%; width: 30%; height: 30%; border-radius: 50%; background: #fff; }
+  #mood[hidden] { display: block; scale: 0; }
+  .bub { position: absolute; font-size: 9cqmin; pointer-events: none; animation: pop .25s; }
+  @keyframes pop { from { scale: .2; } }
+  .zz { position: absolute; font-size: 8cqmin; font-weight: 900; color: #fff; pointer-events: none; z-index: 5; animation: zz 2.6s ease-out forwards; }
+  @keyframes zz { to { transform: translate(30px, -90px) scale(1.6); opacity: 0; } }
+  .fall { position: absolute; pointer-events: none; z-index: 5; font-size: 6cqmin; animation: fall2 .8s ease-in forwards; }
+  @keyframes fall2 { to { transform: translateY(60px); opacity: 0; } }
+  .fling { position: absolute; pointer-events: none; z-index: 5; font-size: 5cqmin; animation: fling .7s ease-out forwards; }
+  @keyframes fling { to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+  #ball { position: absolute; left: 12%; bottom: 8%; font-size: 15cqmin; z-index: 4; transition: transform .45s cubic-bezier(.3,.6,.4,1); display: none; }
+  #ball.on { display: block; animation: bob 1.4s ease-in-out infinite; }
+  #say { position: absolute; left: 4%; top: 5%; max-width: 68%; background: #fff; color: #4a2a7a; font-weight: 900; font-size: 18px; padding: 8px 14px; border-radius: 18px; z-index: 6; text-align: center; box-shadow: 0 4px 0 rgba(0,0,0,.2); transition: opacity .3s; }
+  #say:empty { opacity: 0; }
+  #right { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 6px 12px 12px; }
+  #sub, #actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  #sub:empty { display: none; }
+  .act, .sub {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 20px; font-weight: 800; font-size: 12px;
+    background: rgba(255,255,255,.3); color: #4a2a7a; box-shadow: 0 4px 0 rgba(0,0,0,.2);
+  }
+  .act { width: 74px; height: 74px; } .act span { font-size: 36px; line-height: 1.05; }
+  .sub { min-width: 60px; height: 62px; padding: 0 8px; } .sub span { font-size: 30px; line-height: 1.05; }
+  .act.on, .sub.on { background: #ffd23f; box-shadow: 0 4px 0 #c9971a; outline: 3px solid #fff; }
+  .ar-big .act { width: 90px; height: 90px; } .ar-big .act span { font-size: 44px; }
+  .ar-big .sub { height: 74px; min-width: 72px; } .ar-big .sub span { font-size: 36px; }
+  .drag { position: fixed; z-index: 50; pointer-events: none; font-size: 56px; transform: translate(-50%, -50%); filter: drop-shadow(0 6px 4px rgba(0,0,0,.3)); }
+  #tool { position: fixed; z-index: 50; pointer-events: none; font-size: 50px; transform: translate(-50%, -50%) rotate(-15deg); display: none; }
+  #choose .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 380px; margin: 0 auto 16px; }
+  #choose .pick { border-radius: 22px; background: rgba(255,255,255,.2); padding: 10px 4px; font-weight: 900; font-size: 15px; display: flex; flex-direction: column; align-items: center; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+  #choose .pick span { font-size: 52px; line-height: 1.1; }
+  #choose .pick.on { background: #ffd23f; color: #4a2a7a; outline: 3px solid #fff; box-shadow: 0 4px 0 #c9971a; }
+  #choose .names { grid-template-columns: repeat(2, 1fr); }
+  #choose .names .pick { flex-direction: row; justify-content: center; gap: 8px; font-size: 18px; padding: 10px; }
+  #choose .names .pick span { font-size: 32px; }
+  #choose .x { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 12px; }
+  #choose[hidden] { display: none; }
+  @media (orientation: landscape) and (max-height: 500px) {
+    .act { width: 60px; height: 60px; font-size: 11px; } .act span { font-size: 28px; }
+    .sub { height: 52px; min-width: 52px; } .sub span { font-size: 26px; }
+    .ar-big .act { width: 68px; height: 68px; }
+  }
+  @media (orientation: landscape) {
+    .stage { flex-direction: row; }
+    #needs { grid-template-columns: 1fr; align-content: center; width: 150px; padding: 0 0 10px 12px; }
+    #right { justify-content: center; padding: 0 12px 10px 0; flex-direction: row; align-items: center; }
+    #sub, #actions { flex-direction: column; flex-wrap: nowrap; }
+    #sub { flex-wrap: wrap; max-height: 100%; align-content: center; }
+    #choose .grid { max-width: 560px; grid-template-columns: repeat(6, 1fr); }
+    #choose .names { grid-template-columns: repeat(4, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="needs"></div>
+  <div id="room">
+    <div id="window">☀️</div><div id="rug"></div>
+    <div id="petBox"><div id="pet"></div><div id="mood" hidden></div></div>
+    <div id="ball">⚽</div>
+    <div id="say"></div>
+  </div>
+  <div id="right">
+    <div id="sub"></div>
+    <div id="actions">
+      <button class="act" data-m="feed"><span>🍖</span>Eten</button>
+      <button class="act" data-m="wash"><span>🛁</span>Wassen</button>
+      <button class="act" data-m="sleep"><span>😴</span>Slapen</button>
+      <button class="act" data-m="play"><span>⚽</span>Spelen</button>
+    </div>
+  </div>
+</div></div>
+<div id="tool"></div>
+<div class="overlay" id="choose" hidden><button class="ib x" id="chooseX" aria-label="Terug">✖</button><div id="chooseIn"></div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, P = A.prefs || {};
+  const bar = A.header('Mijn huisdiertje', { extra: '<button class="ib" id="swap" aria-label="Ander huisdiertje">🔄</button>' });
+  const PETS = [
+    { id: 'hond', n: 'Puppy', e: '🐶', fav: '🦴' },
+    { id: 'kat', n: 'Poesje', e: '🐱', fav: '🐟' },
+    { id: 'konijn', n: 'Konijntje', e: '🐰', fav: '🥕' },
+    { id: 'draak', n: 'Draakje', e: '🐲', fav: '🌶️' },
+    { id: 'panda', n: 'Panda', e: '🐼', fav: '🎋' },
+    { id: 'eenhoorn', n: 'Eenhoorn', e: '🦄', fav: '🍓' },
+  ];
+  const NAMES = [['Bolletje', '⚪'], ['Snoesje', '💖'], ['Pluis', '☁️'], ['Sterretje', '⭐'], ['Koekje', '🍪'], ['Spikkel', '🔵'], ['Bobbie', '🎈'], ['Lola', '🌸']];
+  const NEEDS = [
+    { k: 'food', e: '🍖', n: 'Eten', low: 'Ik heb een beetje honger…' },
+    { k: 'clean', e: '🛁', n: 'Schoon', low: 'Ik ben een beetje vies…' },
+    { k: 'energy', e: '⚡', n: 'Energie', low: 'Ik ben zo moe… 🥱' },
+    { k: 'fun', e: '🎈', n: 'Plezier', low: 'Zullen we spelen?' },
+  ];
+  const ICON = { food: '🍖', clean: '🛁', energy: '😴', fun: '⚽' };
+  const KEY = 'pet-v1', FLOOR = 8, AWAY_FLOOR = 20;
+  const PER_SEC = { food: 0.15, clean: 0.08, energy: 0.1, fun: 0.2 };     // while playing (gentle)
+  const PER_MIN_AWAY = { food: 1, clean: 0.6, energy: 0.8, fun: 1 };      // while the app is closed
+  const room = document.getElementById('room'), petEl = document.getElementById('pet'), petBox = document.getElementById('petBox');
+  const moodEl = document.getElementById('mood'), sayEl = document.getElementById('say'), subEl = document.getElementById('sub');
+  const ball = document.getElementById('ball'), toolEl = document.getElementById('tool');
+
+  let st = null;
+  try { const s = JSON.parse(A.ls.get(KEY)); if (s && s.kind && s.need) st = s; } catch (e) {}
+  const pet = () => PETS.find((p) => p.id === st.kind) || PETS[0];
+  const clamp = (v, lo = FLOOR) => Math.max(lo, Math.min(100, v));
+  const save = () => { if (!st) return; st.t = Date.now(); A.ls.set(KEY, JSON.stringify(st)); };
+
+  // time passed while away: needs dropped a little (never below AWAY_FLOOR), and a sleeping pet got rested
+  if (st) {
+    const mins = Math.min(24 * 60, (Date.now() - (st.t || Date.now())) / 60000);
+    NEEDS.forEach(({ k }) => {
+      if (k === 'energy' && st.sleep) st.need.energy = clamp(st.need.energy + mins * 3);
+      else if (st.need[k] > AWAY_FLOOR) st.need[k] = Math.max(AWAY_FLOOR, st.need[k] - mins * PER_MIN_AWAY[k]);
+    });
+    st.sleep = false; save();
+  }
+
+  /* ---------- sounds ---------- */
+  const sfx = {
+    chomp() { const t = A.now(); [0, 0.13, 0.26].forEach((d) => A.noise(t + d, 0.07, 0.3, 'lowpass', 900)); },
+    giggle() { const t = A.now(); [0, 0.08, 0.16, 0.24].forEach((d, i) => A.osc('sine', 700 + i * 120, 950 + i * 140, t + d, 0.07, 0.22)); },
+    happy() { const t = A.now(); A.osc('triangle', 600, 900, t, 0.12, 0.3); A.osc('triangle', 800, 1200, t + 0.14, 0.14, 0.3); },
+    squeak() { const t = A.now(); A.osc('sine', 1100 + Math.random() * 300, 1500, t, 0.06, 0.1); },
+    splash() { A.noise(A.now(), 0.5, 0.25, 'bandpass', 1800, 0.6); },
+    yawn() { A.voc({ type: 'sine', pts: [[0, 320], [0.35, 520], [1, 240]], dur: 1, peak: 0.3 }); },
+    no() { const t = A.now(); A.osc('square', 300, 220, t, 0.12, 0.12); A.osc('square', 300, 220, t + 0.18, 0.12, 0.12); },
+    sparkle() { const t = A.now(); [0, 4, 7, 12].forEach((s, i) => A.osc('sine', A.hz(s, 784), 0, t + i * 0.07, 0.16, 0.16)); },
+  };
+  const LULLABY = [[7, 1], [4, 1], [7, 1], [4, 1], [5, 0.5], [4, 0.5], [2, 1], [0, 2], [2, 1], [4, 1], [5, 1], [4, 1], [2, 2]];
+  let lullabyT = null;
+  function lullaby() {
+    if (!st || !st.sleep) return;
+    let t = A.now() + 0.05;
+    LULLABY.forEach(([s, d]) => { A.osc('sine', A.hz(s, 392), 0, t, d * 0.42, 0.12); t += d * 0.45; });
+    lullabyT = setTimeout(lullaby, LULLABY.reduce((a, [, d]) => a + d * 450, 0) + 1500);
+  }
+
+  /* ---------- needs ---------- */
+  const needsEl = document.getElementById('needs');
+  needsEl.innerHTML = NEEDS.map((n) => `<div class="need" data-k="${n.k}" aria-label="${n.n}"><i>${n.e}</i><div class="track"><div class="fill"></div></div></div>`).join('');
+  function paintNeeds() {
+    NEEDS.forEach(({ k }) => {
+      const v = st.need[k], el = needsEl.querySelector(`[data-k=${k}]`);
+      el.querySelector('.fill').style.width = v + '%';
+      el.classList.toggle('low', v < 30); el.classList.toggle('mid', v >= 30 && v < 60);
+    });
+    paintMood();
+  }
+  const lowest = () => NEEDS.map((n) => n.k).reduce((a, b) => (st.need[a] <= st.need[b] ? a : b));
+  let moodOverride = 0;
+  function paintMood() {
+    if (Date.now() < moodOverride) return;
+    if (st.sleep) { moodEl.hidden = false; moodEl.textContent = '💤'; return; }
+    const k = lowest();
+    if (st.need[k] < 35) { moodEl.hidden = false; moodEl.textContent = ICON[k]; }
+    else if (NEEDS.every(({ k: kk }) => st.need[kk] > 70)) { moodEl.hidden = false; moodEl.textContent = '😄'; }
+    else moodEl.hidden = true;
+  }
+  function mood(e, ms = 1500) { moodEl.hidden = false; moodEl.textContent = e; moodOverride = Date.now() + ms; setTimeout(paintMood, ms + 20); }
+  function add(k, v) { st.need[k] = clamp(st.need[k] + v); paintNeeds(); save(); }
+
+  let sayT;
+  function talk(text, speak = true) { sayEl.textContent = text; clearTimeout(sayT); sayT = setTimeout(() => { sayEl.textContent = ''; }, 2600); if (speak) A.say(text.replace(/[^\p{L}\p{N}\s!?.,'…]/gu, '')); }
+  function anim(c) { petEl.classList.remove('bounce', 'chomp', 'wiggle', 'no', 'jump', 'dry'); void petEl.offsetWidth; petEl.classList.add(c); setTimeout(() => petEl.classList.remove(c), 950); }
+  function hearts(n = 5, list = ['💖', '💕', '✨']) { const r = petBox.getBoundingClientRect(); A.burst(r.left + r.width / 2, r.top + r.height * 0.35, list, P.calm ? 2 : n); }
+
+  /* ---------- modes & sub-tray ---------- */
+  let mode = null, washTool = 'sponge';
+  function foods() { const f = [pet().fav, '🍎', '🍪', '🧀', '🥕', '🍌']; return [...new Set(f)].slice(0, 5); }
+  function setMode(m) {
+    if (st.sleep && m !== 'sleep') wake();
+    mode = mode === m && m !== 'sleep' ? null : m;
+    document.querySelectorAll('.act').forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
+    ball.classList.toggle('on', mode === 'play'); ball.style.transform = '';
+    subEl.innerHTML = '';
+    if (mode === 'feed') {
+      subEl.innerHTML = foods().map((f) => `<button class="sub food" data-f="${f}"><span>${f}</span></button>`).join('');
+      talk('Sleep het eten naar mijn mondje!', false);
+    } else if (mode === 'wash') {
+      washTool = 'sponge';
+      subEl.innerHTML = '<button class="sub on" data-w="sponge"><span>🧽</span>Spons</button><button class="sub" data-w="rinse"><span>🚿</span>Afspoelen</button>';
+      talk('Wrijf met de spons over mij!', false);
+    } else if (mode === 'sleep') {
+      if (st.sleep) wake(); else sleep();
+    } else if (mode === 'play') {
+      subEl.innerHTML = '<button class="sub" data-p="ball"><span>⚽</span>Gooi de bal</button>';
+      talk('Gooi de bal! Of kriebel mij! 😆', false);
+    }
+  }
+  document.getElementById('actions').addEventListener('click', (e) => { const b = e.target.closest('.act'); if (!b) return; A.play('tap'); setMode(b.dataset.m); });
+  subEl.addEventListener('click', (e) => {
+    const w = e.target.closest('[data-w]'), p = e.target.closest('[data-p]'), wk = e.target.closest('[data-wake]');
+    if (w) { A.play('tap'); if (w.dataset.w === 'rinse') rinse(); else { washTool = 'sponge'; subEl.querySelectorAll('[data-w]').forEach((x) => x.classList.toggle('on', x === w)); } }
+    if (p) throwBall();
+    if (wk) { A.play('tap'); wake(); }
+  });
+
+  /* ---------- feeding: drag food to the pet ---------- */
+  let dragEl = null;
+  subEl.addEventListener('pointerdown', (e) => {
+    const f = e.target.closest('.food'); if (!f) return;
+    A.wake(); try { f.setPointerCapture(e.pointerId); } catch (er) {}
+    dragEl = document.createElement('div'); dragEl.className = 'drag'; dragEl.textContent = f.dataset.f; dragEl.dataset.f = f.dataset.f;
+    dragEl.style.left = e.clientX + 'px'; dragEl.style.top = e.clientY + 'px'; document.body.appendChild(dragEl); A.play('tap');
+  });
+  subEl.addEventListener('pointermove', (e) => { if (!dragEl) return; dragEl.style.left = e.clientX + 'px'; dragEl.style.top = e.clientY + 'px'; });
+  const endDrag = (e) => {
+    if (!dragEl) return;
+    const r = petBox.getBoundingClientRect(), pad = r.width * 0.15, f = dragEl.dataset.f;
+    const hit = e.clientX > r.left - pad && e.clientX < r.right + pad && e.clientY > r.top - pad && e.clientY < r.bottom + pad;
+    dragEl.remove(); dragEl = null;
+    if (hit && e.type === 'pointerup') eat(f);
+  };
+  subEl.addEventListener('pointerup', endDrag); subEl.addEventListener('pointercancel', endDrag);
+  function eat(f) {
+    if (st.need.food >= 97) { anim('no'); sfx.no(); talk('Ik zit vol! 😋'); return; }
+    const fav = f === pet().fav;
+    anim('chomp'); sfx.chomp(); add('food', fav ? 32 : 20); add('fun', 3);
+    const r = petBox.getBoundingClientRect(); A.burst(r.left + r.width / 2, r.top + r.height * 0.55, ['✨', '💫'], P.calm ? 1 : 3);
+    setTimeout(() => {
+      if (fav) { hearts(7); mood('😍'); sfx.happy(); talk(`Mmm, ${f}! Mijn lievelingseten!`); }
+      else { mood('😋'); talk(A.rand(['Mmm, lekker!', 'Smakelijk!', 'Nog een hapje?'])); }
+    }, 450);
+  }
+
+  /* ---------- washing ---------- */
+  let bubbles = 0, lastSqueak = 0;
+  function scrub(x, y) {
+    const r = petBox.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
+    const t = performance.now(); if (t - lastSqueak < 90) return; lastSqueak = t;
+    sfx.squeak(); add('clean', 2.5);
+    if (bubbles < 18) {
+      const b = document.createElement('div'); b.className = 'bub'; b.textContent = '🫧';
+      b.style.left = ((x - r.left) / r.width * 100 - 8) + '%'; b.style.top = ((y - r.top) / r.height * 100 - 8) + '%';
+      petBox.appendChild(b); bubbles++;
+    }
+    if (bubbles === 10) talk('Nu afspoelen met de douche! 🚿', false);
+  }
+  function rinse() {
+    const r = room.getBoundingClientRect(), pr = petBox.getBoundingClientRect();
+    sfx.splash();
+    for (let i = 0; i < (P.calm ? 6 : 14); i++) {
+      const d = document.createElement('div'); d.className = 'fall'; d.textContent = '💧';
+      d.style.left = (pr.left - r.left + Math.random() * pr.width) + 'px'; d.style.top = (pr.top - r.top + Math.random() * pr.height * 0.4) + 'px';
+      d.style.animationDelay = (Math.random() * 0.4) + 's'; d.addEventListener('animationend', () => d.remove()); setTimeout(() => d.remove(), 2000); room.appendChild(d);
+    }
+    const had = bubbles;
+    setTimeout(() => {
+      petBox.querySelectorAll('.bub').forEach((b) => b.remove()); bubbles = 0;
+      if (had >= 4) add('clean', 30);
+      // shake dry like a puppy: droplets fly off
+      anim('dry'); sfx.splash();
+      for (let i = 0; i < (P.calm ? 4 : 10); i++) {
+        const d = document.createElement('div'); d.className = 'fling'; d.textContent = '💦';
+        const a = Math.random() * Math.PI * 2; d.style.setProperty('--dx', Math.cos(a) * 120 + 'px'); d.style.setProperty('--dy', Math.sin(a) * 90 + 'px');
+        d.style.left = (pr.left - r.left + pr.width / 2) + 'px'; d.style.top = (pr.top - r.top + pr.height / 2) + 'px';
+        d.addEventListener('animationend', () => d.remove()); setTimeout(() => d.remove(), 2000); room.appendChild(d);
+      }
+      setTimeout(() => {
+        sfx.sparkle(); hearts(6, ['✨', '⭐', '💖']); mood('✨');
+        talk(had >= 4 ? 'Lekker fris en schoon!' : 'Eerst met de spons wrijven! 🧽');
+      }, 900);
+    }, 650);
+  }
+
+  /* ---------- sleeping ---------- */
+  let zzT = null;
+  function sleep() {
+    st.sleep = true; room.classList.add('dark'); petEl.classList.add('asleep'); document.getElementById('window').textContent = '🌙';
+    sfx.yawn(); talk('Welterusten… 💤'); paintMood(); save();
+    subEl.innerHTML = '<button class="sub" data-wake="1"><span>☀️</span>Wakker worden</button>';
+    clearTimeout(lullabyT); setTimeout(lullaby, 1400);
+    clearInterval(zzT); zzT = setInterval(() => {
+      const r = room.getBoundingClientRect(), pr = petBox.getBoundingClientRect();
+      const z = document.createElement('div'); z.className = 'zz'; z.textContent = 'z';
+      z.style.left = (pr.left - r.left + pr.width * 0.62) + 'px'; z.style.top = (pr.top - r.top + pr.height * 0.2) + 'px';
+      z.addEventListener('animationend', () => z.remove()); setTimeout(() => z.remove(), 3000); room.appendChild(z);
+    }, 1100);
+  }
+  function wake() {
+    if (!st.sleep) return;
+    st.sleep = false; room.classList.remove('dark'); petEl.classList.remove('asleep'); document.getElementById('window').textContent = '☀️';
+    clearInterval(zzT); clearTimeout(lullabyT);
+    if (mode === 'sleep') { mode = null; document.querySelectorAll('.act').forEach((b) => b.classList.remove('on')); subEl.innerHTML = ''; }
+    anim('bounce'); sfx.happy(); talk(st.need.energy > 80 ? 'Goedemorgen! Ik ben weer fit! ☀️' : 'Goedemorgen!'); paintMood(); save();
+  }
+
+  /* ---------- playing: ball + tickling ---------- */
+  let ballBusy = false;
+  function throwBall() {
+    if (ballBusy) return; ballBusy = true; A.wake();
+    const rr = room.getBoundingClientRect(), br = ball.getBoundingClientRect(), pr = petBox.getBoundingClientRect();
+    ball.classList.remove('on'); ball.style.display = 'block';
+    ball.style.transform = `translate(${pr.left + pr.width * 0.4 - br.left}px, ${pr.top + pr.height * 0.05 - br.top}px) rotate(540deg) scale(.8)`;
+    A.play('boing');
+    setTimeout(() => {
+      anim('jump'); sfx.giggle(); add('fun', 12); add('energy', -3); mood('😆'); hearts(4, ['⭐', '✨']);
+      talk(A.rand(['Gevangen!', 'Hap! Nog een keer!', 'Joepie!']), false);
+    }, 420);
+    setTimeout(() => { ball.style.transform = ''; }, 900);
+    setTimeout(() => { ballBusy = false; ball.style.display = ''; if (mode === 'play') ball.classList.add('on'); }, 1400);
+  }
+  ball.addEventListener('pointerdown', (e) => { e.stopPropagation(); throwBall(); });
+
+  let down = false, tickleN = 0, lastTickle = 0, moved = 0, downAt = 0;
+  room.addEventListener('pointerdown', (e) => {
+    if (!st) return; A.wake(); down = true; moved = 0; downAt = performance.now(); try { room.setPointerCapture(e.pointerId); } catch (er) {}
+    if (mode === 'wash' && washTool === 'sponge') { toolEl.textContent = '🧽'; toolEl.style.display = 'block'; toolEl.style.left = e.clientX + 'px'; toolEl.style.top = e.clientY + 'px'; scrub(e.clientX, e.clientY); }
+  });
+  room.addEventListener('pointermove', (e) => {
+    if (!down) return; moved++;
+    if (mode === 'wash' && washTool === 'sponge') { toolEl.style.left = e.clientX + 'px'; toolEl.style.top = e.clientY + 'px'; scrub(e.clientX, e.clientY); return; }
+    if (st.sleep) return;
+    const r = petBox.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    const t = performance.now(); if (t - lastTickle < 160) return; lastTickle = t;
+    tickleN++; add('fun', 2.5);
+    if (tickleN % 3 === 0) { sfx.giggle(); anim('wiggle'); mood('😆', 900); }
+    if (tickleN % 12 === 0) talk(A.rand(['Hihihi! Dat kriebelt!', 'Haha, stop! Nee, nog meer!']));
+  });
+  const up = (e) => {
+    if (!down) return; down = false; toolEl.style.display = 'none';
+    const r = petBox.getBoundingClientRect(), onPet = e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
+    if (moved < 4 && performance.now() - downAt < 400 && onPet && !(mode === 'wash' && washTool === 'sponge')) tapPet();
+  };
+  room.addEventListener('pointerup', up); room.addEventListener('pointercancel', up);
+  function tapPet() {
+    if (st.sleep) { talk('Sssst… ik slaap 💤', false); return; }
+    const k = lowest();
+    if (st.need[k] < 35) { anim('bounce'); talk(NEEDS.find((n) => n.k === k).low); mood(ICON[k]); }
+    else { anim('bounce'); sfx.happy(); hearts(5); talk(A.rand([`Ik vind jou lief!`, `Hoi! Ik ben ${st.name}!`, 'Knuffel! 🤗'])); }
+  }
+
+  /* ---------- time passes gently ---------- */
+  setInterval(() => {
+    if (!st) return;
+    NEEDS.forEach(({ k }) => {
+      if (st.sleep) { if (k === 'energy') st.need.energy = clamp(st.need.energy + 4); }
+      else if (!(k === 'energy' && mode === 'play')) st.need[k] = clamp(st.need[k] - PER_SEC[k]);
+    });
+    if (st.sleep && st.need.energy >= 100) wake();
+    paintNeeds();
+  }, 1000);
+  setInterval(save, 4000);
+  addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+  /* ---------- choosing a pet and a name ---------- */
+  const choose = document.getElementById('choose'), chooseIn = document.getElementById('chooseIn');
+  function openChooser(canClose) {
+    let kind = st ? st.kind : null;
+    document.getElementById('chooseX').hidden = !canClose;
+    chooseIn.innerHTML = `<h1>Kies je huisdiertje</h1><p>Wie wil je verzorgen?</p><div class="grid">${PETS.map((p) => `<button class="pick" data-k="${p.id}"><span>${p.e}</span>${p.n}</button>`).join('')}</div>`;
+    choose.hidden = false;
+    chooseIn.querySelectorAll('.pick').forEach((b) => b.addEventListener('click', () => { A.play('tap'); kind = b.dataset.k; A.say(PETS.find((p) => p.id === kind).n); names(kind); }));
+  }
+  function names(kind) {
+    const P2 = PETS.find((p) => p.id === kind); let name = null;
+    chooseIn.innerHTML = `<div class="big">${P2.e}</div><h1>Hoe heet het?</h1><p>Tik op een naam</p><div class="grid names">${NAMES.map(([n, e]) => `<button class="pick" data-n="${n}"><span>${e}</span>${n}</button>`).join('')}</div><button class="btn" id="okName" disabled style="opacity:.5">Ja, die! 🎉</button>`;
+    const ok = chooseIn.querySelector('#okName');
+    chooseIn.querySelectorAll('.pick').forEach((b) => b.addEventListener('click', () => {
+      A.play('tap'); name = b.dataset.n; A.say(name);
+      chooseIn.querySelectorAll('.pick').forEach((x) => x.classList.toggle('on', x === b));
+      ok.disabled = false; ok.style.opacity = 1;
+    }));
+    ok.addEventListener('click', () => {
+      if (!name) return;
+      st = { kind, name, need: { food: 70, clean: 80, energy: 80, fun: 60 }, sleep: false, t: Date.now() };
+      save(); choose.hidden = true; show(); A.play('win'); if (!P.calm) A.confetti(30);
+      setTimeout(() => talk(`Hoi! Ik ben ${name}! Zorg jij voor mij?`), 400);
+    });
+  }
+  document.getElementById('chooseX').addEventListener('click', () => { A.play('tap'); choose.hidden = true; });
+  document.getElementById('swap').addEventListener('click', () => { A.play('tap'); if (st && st.sleep) wake(); openChooser(!!st); });
+
+  function show() {
+    petEl.textContent = pet().e; bar.querySelector('h1').textContent = st.name;
+    petBox.querySelectorAll('.bub').forEach((b) => b.remove()); bubbles = 0;
+    mode = null; setMode(null); paintNeeds();
+  }
+
+  if (st) show();
+  A.start({
+    emoji: st ? pet().e : '🐶', title: st ? `Hoi ${st.name}!` : 'Mijn huisdiertje',
+    hint: st ? 'Je huisdiertje heeft je gemist! Geef eten, was, speel en laat slapen.' : 'Kies je eigen huisdiertje en zorg er goed voor!',
+    button: st ? 'Naar binnen!' : 'Kies je huisdiertje',
+  }, () => {
+    if (!st) { openChooser(false); return; }
+    const k = lowest();
+    setTimeout(() => { if (st.need[k] < 35) talk(NEEDS.find((n) => n.k === k).low); else { anim('bounce'); sfx.happy(); talk(`Hoi! Fijn dat je er bent!`); } }, 400);
+  });
+})();
+</script>
+</body>
+</html>

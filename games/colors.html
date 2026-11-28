@@ -22,6 +22,7 @@
   }
   .dotc:nth-child(2n) { animation-delay: -.8s; } .dotc:nth-child(3n) { animation-delay: -1.5s; }
   @keyframes bob { 50% { translate: 0 -6px; } }
+  .dotc { font-size: min(15vw, 70px); display: grid; place-items: center; }
   .dotc.gone { transform: scale(0); opacity: 0; }
   .dotc.right { transform: scale(1.18); }
   .dotc.wrong { opacity: .35; }
@@ -41,13 +42,14 @@
   const LVL = { key: 'colors', levels: ['3 bekende kleuren', '4 tot 9 kleuren', '6 tot 9 kleuren'] };
   let diff = 0;
   const COLORS = [
-    { n: 'rood', c: '#ff3b3b' }, { n: 'blauw', c: '#2d7dff' }, { n: 'geel', c: '#ffd21f' }, { n: 'groen', c: '#2fbf4f' },
-    { n: 'oranje', c: '#ff8a1f' }, { n: 'paars', c: '#a24bff' }, { n: 'roze', c: '#ff6bb5' }, { n: 'bruin', c: '#8b5a2b' },
-    { n: 'zwart', c: '#222' }, { n: 'wit', c: '#ffffff' },
+    { n: 'rood', e: '🍓', c: '#ff3b3b' }, { n: 'blauw', e: '💧', c: '#2d7dff' }, { n: 'geel', e: '🍌', c: '#ffd21f' }, { n: 'groen', e: '🐸', c: '#2fbf4f' },
+    { n: 'oranje', e: '🍊', c: '#ff8a1f' }, { n: 'paars', e: '🍇', c: '#a24bff' }, { n: 'roze', e: '🌸', c: '#ff6bb5' }, { n: 'bruin', e: '🐻', c: '#8b5a2b' },
+    { n: 'zwart', e: '🎩', c: '#222' }, { n: 'wit', e: '☁️', c: '#ffffff' },
   ];
   const grid = document.getElementById('grid'), word = document.getElementById('word'), scoreEl = document.getElementById('score');
   let target, score = 0, locked = true, prev;
   const phrase = () => `Tik op ${target.n}!`;
+  const label = () => A.prefs.cb ? `Tik op ${target.n} ${target.e}` : phrase(); // colour-blind mode: show a picture too
 
   function round() {
     locked = false;
@@ -59,10 +61,10 @@
     grid.style.setProperty('--c', cols); grid.innerHTML = '';
     const h = Math.min(190, (Math.min(innerHeight - 260, 520) / Math.ceil(n / cols)) - 14) + 'px'; grid.style.setProperty('--h', h);
     opts.forEach((c) => {
-      const d = document.createElement('button'); d.className = 'dotc'; d.style.setProperty('--c', c.c); d.setAttribute('aria-label', c.n);
+      const d = document.createElement('button'); d.className = 'dotc'; d.style.setProperty('--c', c.c); d.setAttribute('aria-label', c.n); if (A.prefs.cb) d.textContent = c.e;
       d.addEventListener('click', () => pick(c, d)); grid.appendChild(d);
     });
-    word.textContent = phrase(); setTimeout(() => A.say(phrase()), 250);
+    word.textContent = label(); setTimeout(() => A.say(phrase()), 250);
   }
   function pick(c, d) {
     if (locked || d.classList.contains('wrong')) return;

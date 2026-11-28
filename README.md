@@ -2,12 +2,18 @@
 
 Eén kleine app met een menu vol eenvoudige spelletjes voor kinderen. Geen build, geen afhankelijkheden, werkt ook offline.
 
-**Maak iets:** Tiny Band (muziek), Tiny Artist (tekenen + kleurplaten), Stickers, Aankleden, Blokken bouwen, Gekke stemmen, Vuurwerk & zand
-**Spelen:** Memory, Bellen knallen, Doolhof, Mollen meppen, Kleuren, Dierengeluiden, Puzzel, Vormen & sorteren, Doe mij na, Autorijden, Vissen, Verstoppertje, Dieren voeren
-**Met z'n tweeën of tegen de computer:** Boter, kaas en eieren, Vier op een rij
+Het menu heeft tabbladen (Alles, Favorieten, Maken, Leren, Spelen, Samen), een rij *Laatst gespeeld* en een 🎲-knop die een willekeurig spel kiest. Houd een tegel lang ingedrukt om er een ⭐ favoriet van te maken.
+
+**Maken:** Tiny Band, Tiny Artist, Stickers, Piano, Aankleden, Blokken bouwen, Treintje, Gekke stemmen, Vuurwerk & zand
+**Leren:** Kleuren, Dierengeluiden, Vormen & sorteren, Patronen, Verbind de stippen, Puzzel, Memory, Zoek de verschillen
+**Spelen:** Bellen knallen, Doolhof, Mollen meppen, Doe mij na, Autorijden, Vissen, Verstoppertje, Dieren voeren, Tuintje, Mijn huisdiertje
+**Samen:** Boter, kaas en eieren, Vier op een rij
+
+## Voor ouders (⚙️)
+Houd de knop 3 seconden ingedrukt. Daar zet je *Kleurenblind-modus* (kleuren krijgen ook een plaatje of teken), *Grote knoppen*, *Rustige modus* (minder effecten) en *Trillen* aan of uit, en kun je records wissen.
 
 ## Niveaus
-Doolhof, Memory, Mollen meppen, Kleuren, Dierengeluiden, Puzzel, Vormen & sorteren, Doe mij na, Autorijden, Vissen, Verstoppertje, Dieren voeren, Boter-kaas-en-eieren en Vier op een rij beginnen met een keuze: 🐣 Makkelijk, 🐰 Gemiddeld of 🦁 Moeilijk. Het spel onthoudt de laatste keuze; met de dierenknop bovenaan wissel je tijdens het spelen. Op Makkelijk blijft het doolhof klein en wordt het niet moeilijker.
+De meeste spelletjes beginnen met een keuze: 🐣 Makkelijk, 🐰 Gemiddeld of 🦁 Moeilijk. Het spel onthoudt de laatste keuze; met de dierenknop bovenaan wissel je tijdens het spelen. Op Makkelijk blijft het doolhof klein en wordt het niet moeilijker.
 
 Gekke stemmen gebruikt de microfoon: de eerste keer vraagt de telefoon toestemming (werkt alleen via https, zoals GitHub Pages).
 

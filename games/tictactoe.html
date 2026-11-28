@@ -15,8 +15,8 @@
   #score span { display: block; font-size: 28px; line-height: 1.1; }
   #msg { font-size: 22px; font-weight: 900; min-height: 34px; margin: 4px 0 8px; text-align: center; }
   #wrap { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; }
-  #board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px; border-radius: 24px; background: rgba(255,255,255,.12); }
-  .sq { border-radius: 18px; background: #fff; color: #333; font-size: 0; display: grid; place-items: center; box-shadow: inset 0 -6px 0 rgba(0,0,0,.12); }
+  #board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 8px; border-radius: 24px; background: rgba(255,255,255,.12); }
+  .sq { min-width: 0; min-height: 0; overflow: hidden; border-radius: 18px; background: #fff; color: #333; font-size: 0; display: grid; place-items: center; box-shadow: inset 0 -6px 0 rgba(0,0,0,.12); }
   .sq b { font-size: clamp(36px, 15vmin, 90px); font-weight: 400; animation: pop .25s; line-height: 1; }
   .sq.win { background: #fff3b0; animation: glow .5s infinite alternate; }
   @keyframes pop { from { scale: .2; } to { scale: 1; } }
@@ -43,8 +43,8 @@
 (() => {
   const A = Arcade;
   const bar = A.header('Boter, kaas en eieren');
-  const LVL = { key: 'tictactoe', levels: ['De computer speelt maar wat', 'De computer let een beetje op', 'De computer is heel slim'] };
-  const RANDOM = [0.75, 0.35, 0]; // chance the computer makes a random move instead of the best one
+  const LVL = { key: 'tictactoe', levels: ['De computer speelt maar wat', 'De computer let een beetje op', 'Slim, maar te verslaan met een truc'] };
+  const RANDOM = [0.75, 0.35]; // easy/medium: chance the computer makes a random move instead of the best one
   let diff = 1;
   const PAIRS = [['🐱', '🐶'], ['🌞', '🌙'], ['🍎', '🍌'], ['❌', '⭕'], ['🦄', '🐸']];
   const LN = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
@@ -68,11 +68,20 @@
     }
     return best;
   }
+  // hard: wins when it can and always blocks you, but doesn't see "two threats at once" coming,
+  // so a child who sets up a double threat (e.g. two opposite corners) can still beat it
+  function smartMove(empty) {
+    for (const p of [2, 1]) for (const i of empty) { b[i] = p; const r = result(b); b[i] = 0; if (r && r.w === p) return i; }
+    if (!b[4]) return 4;
+    const corners = empty.filter((i) => [0, 2, 6, 8].includes(i));
+    return corners.length && Math.random() < 0.8 ? A.rand(corners) : A.rand(empty);
+  }
   function cpuMove() {
     const empty = [...Array(9).keys()].filter((i) => !b[i]);
     if (!empty.length || over) return;
     let move;
-    if (Math.random() < RANDOM[diff]) move = A.rand(empty); // friendly: sometimes plays randomly
+    if (diff === 2) move = smartMove(empty);
+    else if (Math.random() < RANDOM[diff]) move = A.rand(empty); // friendly: sometimes plays randomly
     else {
       let best = -Infinity, picks = [];
       empty.forEach((i) => { b[i] = 2; const v = minimax(b, 1, 2); b[i] = 0; if (v > best) { best = v; picks = [i]; } else if (v === best) picks.push(i); });

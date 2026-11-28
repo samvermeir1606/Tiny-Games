@@ -6,6 +6,26 @@ const Arcade = (() => {
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
   };
   const ROOT = document.currentScript ? new URL('.', document.currentScript.src).href : './';
+
+  /* ---------------- preferences (set in the ⚙️ parent corner on the menu) ----------------
+     cb: colour-blind mode (colours also get a symbol), big: bigger buttons, calm: fewer effects,
+     vibrate: short buzz on hits. Each one adds a class to <html>: ar-cb, ar-big, ar-calm. */
+  const PREFS = { cb: false, big: false, calm: false, vibrate: true };
+  const prefs = {};
+  Object.keys(PREFS).forEach((k) => { const v = ls.get('ar-pref-' + k); prefs[k] = v == null ? PREFS[k] : v === '1'; });
+  try { if (matchMedia('(prefers-reduced-motion: reduce)').matches && ls.get('ar-pref-calm') == null) prefs.calm = true; } catch (e) {}
+  function applyPrefs() { ['cb', 'big', 'calm'].forEach((k) => document.documentElement.classList.toggle('ar-' + k, !!prefs[k])); }
+  function setPref(k, v) { prefs[k] = !!v; ls.set('ar-pref-' + k, v ? '1' : '0'); applyPrefs(); }
+  applyPrefs();
+  function buzz(ms = 15) { if (prefs.vibrate && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
+
+  // remember recently played pages for the menu
+  (() => {
+    const m = location.pathname.match(/games\/([\w-]+\.html)$/); if (!m) return;
+    let list = []; try { list = JSON.parse(ls.get('ar-recent') || '[]'); } catch (e) {}
+    list = ['games/' + m[1], ...list.filter((x) => x !== 'games/' + m[1])].slice(0, 8);
+    ls.set('ar-recent', JSON.stringify(list));
+  })();
   let ctx, master, noiseBuf, muted = ls.get('ar-mute') === '1';
 
   /* ---------------- audio engine ---------------- */
@@ -92,7 +112,8 @@ const Arcade = (() => {
     step(i = 0) { const t = now(); osc('sine', hz([0, 2, 4, 7, 9][i % 5], 392), 0, t, 0.12, 0.25); },
     boing() { const t = now(); osc('sine', 200, 600, t, 0.25, 0.5); },
   };
-  function play(name, ...args) { if (muted || !wake()) return; const f = sfx[name]; if (f) f(...args); }
+  const BUZZ = { whack: 25, wrong: [30, 40, 30], win: [20, 60, 20, 60, 40], match: 20, pop: 10, drop: 15, ding: 15 };
+  function play(name, ...args) { if (BUZZ[name]) buzz(BUZZ[name]); if (muted || !wake()) return; const f = sfx[name]; if (f) f(...args); }
 
   function setMuted(m) {
     muted = m; ls.set('ar-mute', m ? '1' : '0');
@@ -164,6 +185,7 @@ const Arcade = (() => {
     else el.querySelector('#arGo').addEventListener('click', () => { wake(); el.remove(); if (cb) cb(); });
   }
   function burst(x, y, list = ['⭐', '✨', '🎵', '💖', '🌈'], n = 6) {
+    if (prefs.calm) n = Math.min(n, 2);
     if (document.querySelectorAll('.fxp').length > 50) return;
     for (let i = 0; i < n; i++) {
       const s = document.createElement('span'); s.className = 'fxp'; s.textContent = list[(Math.random() * list.length) | 0];
@@ -173,6 +195,7 @@ const Arcade = (() => {
     }
   }
   function confetti(n = 36) {
+    if (prefs.calm) n = Math.min(n, 8);
     const list = ['🎉', '⭐', '✨', '💖', '🌈', '🎈', '🎊'];
     for (let i = 0; i < n; i++) {
       const s = document.createElement('span'); s.className = 'conf'; s.textContent = list[(Math.random() * list.length) | 0];
@@ -187,5 +210,5 @@ const Arcade = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume(); });
   if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register(ROOT + 'sw.js').catch(() => {}));
 
-  return { ls, ROOT, wake, now, hz, osc, noise, voc, play, header, bindMute, start, getLevel, pickLevel, levelButton, burst, confetti, say, rand, shuffle, get muted() { return muted; } };
+  return { ls, ROOT, wake, now, hz, osc, noise, voc, play, header, bindMute, start, getLevel, pickLevel, levelButton, prefs, setPref, buzz, burst, confetti, say, rand, shuffle, get muted() { return muted; } };
 })();

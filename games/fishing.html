@@ -38,8 +38,8 @@
   const stage = document.getElementById('stage'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
   const scoreEl = document.getElementById('score'), askEl = document.getElementById('ask'), timerEl = document.getElementById('timer'), timerB = timerEl.querySelector('b');
   const COLORS = [
-    { n: 'rode', c: '#ff4d5e' }, { n: 'gele', c: '#ffd21f' }, { n: 'blauwe', c: '#3d8bff' },
-    { n: 'groene', c: '#3fcf5a' }, { n: 'paarse', c: '#b25bff' }, { n: 'oranje', c: '#ff9a2e' },
+    { n: 'rode', c: '#ff4d5e', s: '♥' }, { n: 'gele', c: '#ffd21f', s: '★' }, { n: 'blauwe', c: '#3d8bff', s: '●' },
+    { n: 'groene', c: '#3fcf5a', s: '▲' }, { n: 'paarse', c: '#b25bff', s: '■' }, { n: 'oranje', c: '#ff9a2e', s: '◆' },
   ];
   // size = fraction of the short screen side; speed in short-sides per second; max = fish on screen
   const LEVELS = [
@@ -72,7 +72,7 @@
   function newTarget() {
     if (!L.ask) { target = null; askEl.innerHTML = ''; return; }
     const prev = target; do { target = A.rand(COLORS); } while (target === prev);
-    askEl.innerHTML = `Vang een ${target.n} vis!<i style="background:${target.c}"></i>`;
+    askEl.innerHTML = `Vang een ${target.n} vis!<i style="background:${target.c}"></i>${A.prefs.cb ? ' ' + target.s : ''}`;
     A.say(`Vang een ${target.n} vis!`);
   }
   function hud() { scoreEl.textContent = '🪣 ' + score; }
@@ -138,6 +138,10 @@
     ctx.beginPath(); ctx.moveTo(-r * 0.1, -r * 0.6); ctx.quadraticCurveTo(r * 0.2, -r * 1.05, r * 0.45, -r * 0.55); ctx.fill(); // fin
     ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.68, 0, 0, TAU); ctx.fill(); // body
     ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.beginPath(); ctx.ellipse(r * 0.05, -r * 0.25, r * 0.6, r * 0.22, 0, 0, TAU); ctx.fill();
+    if (A.prefs.cb) { // colour-blind mode: symbol on the body (drawn unflipped)
+      ctx.save(); ctx.scale(dir, 1); ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.font = `900 ${r * 0.7}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(f.col.s, -dir * r * 0.15, r * 0.08); ctx.restore();
+    }
     ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = r * 0.08; ctx.beginPath(); ctx.arc(-r * 0.3, 0, r * 0.45, -0.9, 0.9); ctx.stroke(); // stripe
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(r * 0.5, -r * 0.15, r * 0.2, 0, TAU); ctx.fill();
     ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(r * 0.56, -r * 0.15, r * 0.1, 0, TAU); ctx.fill();

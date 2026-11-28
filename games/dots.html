@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Verbind de stippen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  .stage { display: flex; flex-direction: column; }
+  #msg { text-align: center; font-weight: 900; font-size: 20px; min-height: 30px; padding: 0 12px 4px; }
+  #wrap { flex: 1; min-height: 0; position: relative; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #next { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; }
+  #next[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="msg"></div>
+  <div id="wrap"><canvas id="cv"></canvas><div id="next" hidden><button class="btn" id="nextBtn">Volgende ▶</button></div></div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, P = A.prefs || {}, TAU = Math.PI * 2;
+  const bar = A.header('Stippen', { extra: '<button class="ib" id="skip" aria-label="Andere tekening">🔄</button>' });
+  const LVL = { key: 'dots', levels: ['Weinig grote stippen', '10 tot 15 stippen', 'Veel stippen, ook A-B-C'] };
+  // outlines in a 0..100 box; deco: c = circle [x, y, r, colour], r = rect [x, y, w, h, colour]
+  const star = () => { const p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 19 : 46; p.push([50 + Math.cos(a) * r, 54 + Math.sin(a) * r]); } return p; };
+  const PICS = [
+    { n: 'huis', e: '🏠', c: '#ff8a5c', p: [[20, 90], [20, 45], [50, 14], [80, 45], [80, 90]], d: [{ r: [42, 62, 16, 28, '#8b5a2b'] }, { r: [26, 52, 12, 12, '#bfe8ff'] }, { r: [62, 52, 12, 12, '#bfe8ff'] }] },
+    { n: 'vis', e: '🐟', c: '#ffb02e', p: [[92, 50], [66, 26], [36, 42], [10, 22], [16, 50], [10, 78], [36, 58], [66, 74]], d: [{ c: [75, 44, 4, '#222'] }] },
+    { n: 'poes', e: '🐱', c: '#ffb15c', p: [[20, 90], [14, 50], [20, 10], [40, 30], [60, 30], [80, 10], [86, 50], [80, 90]], d: [{ c: [38, 55, 5, '#222'] }, { c: [62, 55, 5, '#222'] }, { c: [50, 68, 4, '#ff6bb5'] }] },
+    { n: 'vlieger', e: '🪁', c: '#a24bff', p: [[50, 8], [82, 45], [50, 92], [18, 45]], d: [{ c: [50, 45, 5, '#ffd21f'] }] },
+    { n: 'ijsje', e: '🍦', c: '#ff9ac1', p: [[50, 95], [26, 42], [32, 20], [50, 10], [68, 20], [74, 42]], d: [{ c: [50, 22, 5, '#e8352f'] }, { r: [30, 46, 40, 4, '#d9822b'] }] },
+    { n: 'hartje', e: '❤️', c: '#ff4f6d', p: [[50, 88], [15, 52], [12, 32], [25, 15], [42, 18], [50, 30], [58, 18], [75, 15], [88, 32], [85, 52]], d: [] },
+    { n: 'ster', e: '⭐', c: '#ffd21f', p: star(), d: [] },
+    { n: 'raket', e: '🚀', c: '#e8eef6', p: [[50, 5], [65, 25], [65, 65], [80, 85], [60, 78], [40, 78], [20, 85], [35, 65], [35, 25]], d: [{ c: [50, 40, 8, '#4d8bff'] }, { r: [44, 78, 12, 10, '#ff8a1f'] }] },
+    { n: 'boot', e: '⛵', c: '#4d8bff', p: [[50, 6], [82, 54], [92, 62], [74, 88], [26, 88], [8, 62], [50, 62]], d: [{ r: [49, 6, 3, 56, '#8b5a2b'] }] },
+    { n: 'boom', e: '🌲', c: '#2fbf4f', p: [[50, 5], [72, 35], [60, 35], [80, 62], [56, 62], [56, 90], [44, 90], [44, 62], [20, 62], [40, 35], [28, 35]], d: [{ c: [40, 48, 3, '#ff3b3b'] }, { c: [60, 52, 3, '#ffd21f'] }] },
+  ];
+  const RANGE = [[5, 8], [10, 15], [20, 24]], RADIUS = [24, 17, 13];
+
+  const stage = document.getElementById('wrap'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), msg = document.getElementById('msg');
+  let W, H, dpr, diff = 0, pic, pts = [], done = 0, finished = false, fillA = 0, letters = false, finger = null, last = -1, roundNo = 0;
+
+  // add points along the edges (more on long edges) until there are n; corners stay, so the outline stays the same
+  function subdivide(p, n) {
+    const L = p.map((a, i) => { const b = p[(i + 1) % p.length]; return Math.hypot(a[0] - b[0], a[1] - b[1]); });
+    const tot = L.reduce((s, l) => s + l, 0), extra = n - p.length;
+    const k = L.map((l) => Math.floor(extra * l / tot));
+    let left = extra - k.reduce((s, x) => s + x, 0);
+    while (left-- > 0) { let bi = 0; L.forEach((l, i) => { if (l / (k[i] + 1) > L[bi] / (k[bi] + 1)) bi = i; }); k[bi]++; }
+    const out = [];
+    p.forEach((a, i) => { const b = p[(i + 1) % p.length]; out.push(a); for (let j = 1; j <= k[i]; j++) { const t = j / (k[i] + 1); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } });
+    return out;
+  }
+  // dots must not overlap on screen
+  function spaced(p) {
+    const min = (2.1 * RADIUS[diff]) / S;
+    for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) if (Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]) < min) return false;
+    return true;
+  }
+  function newPic() {
+    const [lo, hi] = RANGE[diff], cands = A.shuffle(PICS.filter((q) => q.p.length <= hi && q !== pic));
+    let found = null;
+    for (const q of cands) {
+      const want = Math.max(q.p.length, lo + ((Math.random() * (hi - lo + 1)) | 0));
+      for (let n = Math.min(want, hi); n >= Math.max(q.p.length, lo) && !found; n--) { const p = subdivide(q.p, n); if (spaced(p)) found = [q, p]; }
+      if (found) break;
+    }
+    if (!found) { const q = cands[0]; found = [q, subdivide(q.p, Math.max(q.p.length, lo))]; }
+    [pic, pts] = found;
+    done = 0; finished = false; fillA = 0; last = -1; finger = null;
+    letters = diff === 2 && pts.length <= 26 && roundNo % 2 === 1; roundNo++;
+    document.getElementById('next').hidden = true;
+    msg.textContent = letters ? 'Verbind A → B → C …' : 'Verbind 1 → 2 → 3 …';
+  }
+  const label = (i) => (letters ? String.fromCharCode(65 + i) : String(i + 1));
+
+  let S, ox, oy;
+  function resize() {
+    const r = stage.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2); W = r.width; H = r.height;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const m = RADIUS[diff] + 8; S = Math.min(W - 2 * m, H - 2 * m - 50) / 100; ox = (W - S * 100) / 2; oy = (H - 50 - S * 100) / 2 + 4;
+  }
+  const P2 = (q) => [ox + q[0] * S, oy + q[1] * S];
+
+  function tryHit(x, y, isDown) {
+    if (finished) return;
+    const rad = Math.max(RADIUS[diff] * 1.5, 26);
+    const [nx, ny] = P2(pts[done]);
+    if (Math.hypot(x - nx, y - ny) < rad) { connect(); return; }
+    if (isDown) { // tapped a wrong dot: tell, don't punish
+      for (let i = done + 1; i < pts.length; i++) { const [px, py] = P2(pts[i]); if (Math.hypot(x - px, y - py) < rad) { A.play('wrong'); msg.textContent = `Zoek ${label(done)} 👀`; return; } }
+    }
+  }
+  function connect() {
+    A.play('step', done); done++;
+    if (done === pts.length) finish();
+    else msg.textContent = done === 1 ? 'Goed! Nu verder…' : `${label(done - 1)} ✔️  Nu ${label(done)}`;
+  }
+  function finish() {
+    finished = true; A.play('win'); if (!P.calm) A.confetti(); A.say(`Een ${pic.n}!`);
+    msg.textContent = `Een ${pic.n}! ${pic.e}`;
+    setTimeout(() => { if (finished) document.getElementById('next').hidden = false; }, 1200);
+  }
+  const pt = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); const [x, y] = pt(e); finger = [x, y]; tryHit(x, y, true); });
+  cv.addEventListener('pointermove', (e) => { if (!finger) return; const [x, y] = pt(e); finger = [x, y]; tryHit(x, y, false); });
+  const up = () => { finger = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  document.getElementById('nextBtn').addEventListener('click', () => { A.play('tap'); newPic(); });
+  document.getElementById('skip').addEventListener('click', () => { A.play('tap'); newPic(); });
+
+  let t0 = performance.now();
+  function frame(t) {
+    const dt = Math.min(0.05, (t - t0) / 1000); t0 = t;
+    ctx.clearRect(0, 0, W, H);
+    if (pts.length) {
+      const R = RADIUS[diff];
+      ctx.fillStyle = 'rgba(255,255,255,.1)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(ox - R - 4, oy - R - 4, S * 100 + 2 * R + 8, S * 100 + 2 * R + 8, 24); ctx.fill();
+      if (finished) { // colour the picture in
+        fillA = Math.min(1, fillA + dt * 1.6);
+        ctx.globalAlpha = fillA; ctx.fillStyle = pic.c; ctx.beginPath(); pts.forEach((q, i) => { const [x, y] = P2(q); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill();
+        pic.d.forEach((d) => {
+          if (d.c) { const [x, y] = P2(d.c); ctx.fillStyle = d.c[3]; ctx.beginPath(); ctx.arc(x, y, d.c[2] * S, 0, TAU); ctx.fill(); }
+          if (d.r) { const [x, y] = P2(d.r); ctx.fillStyle = d.r[4]; ctx.fillRect(x, y, d.r[2] * S, d.r[3] * S); }
+        });
+        ctx.globalAlpha = 1;
+      }
+      // lines drawn so far
+      ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = Math.max(5, R * 0.35); ctx.lineCap = ctx.lineJoin = 'round';
+      if (done > 1 || finished) {
+        ctx.beginPath(); pts.slice(0, finished ? pts.length : done).forEach((q, i) => { const [x, y] = P2(q); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+        if (finished) ctx.closePath(); ctx.stroke();
+      }
+      if (finger && done > 0 && !finished) { // rubber band to the finger
+        const [x, y] = P2(pts[done - 1]); ctx.setLineDash([8, 10]); ctx.strokeStyle = 'rgba(255,210,63,.7)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(finger[0], finger[1]); ctx.stroke(); ctx.setLineDash([]);
+      }
+      // dots
+      if (!finished || fillA < 1) {
+        ctx.globalAlpha = finished ? 1 - fillA : 1;
+        pts.forEach((q, i) => {
+          const [x, y] = P2(q), isNext = i === done && !finished;
+          const pulse = isNext && diff === 0 && !P.calm ? 1 + Math.sin(t / 180) * 0.18 : 1;
+          const r = R * (isNext && diff < 2 ? 1.15 : 1) * pulse;
+          ctx.fillStyle = i < done ? '#ffd23f' : isNext && diff < 2 ? '#ff5fae' : '#fff';
+          ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = i < done ? '#4a2a7a' : isNext && diff < 2 ? '#fff' : '#4a2a7a';
+          ctx.font = `900 ${Math.round(R * (label(i).length > 1 ? 0.85 : 1.05))}px ui-rounded, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(label(i), x, y + 1);
+        });
+        ctx.globalAlpha = 1;
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  resize(); addEventListener('resize', resize); requestAnimationFrame(frame);
+
+  function setDiff(d) { diff = d; roundNo = 0; resize(); newPic(); }
+  A.levelButton(bar, LVL, setDiff);
+  A.start({ emoji: '✏️', title: 'Verbind de stippen', hint: 'Tik de stippen aan in de goede volgorde. Wat wordt het?', ...LVL }, setDiff);
+})();
+</script>
+</body>
+</html>

@@ -94,7 +94,7 @@
     zone.innerHTML = ''; [...stage.querySelectorAll('.item')].forEach((e) => e.remove());
     items = []; targets = [];
     const r = round++, sortTurn = r % 2 === 1;
-    if (!sortTurn) setupHoles(); else if (diff === 2 && r % 4 === 3) setupSort(KINDS, 3, 3); else setupSort(COLORS, [2, 3, 4][diff], [2, 2, 2][diff]);
+    if (!sortTurn) setupHoles(); else if (diff === 2 && r % 4 === 3) setupSort(KINDS, 3, 3); else if (A.prefs.cb) setupSort(KINDS, Math.min(3, [2, 3, 3][diff]), [2, 2, 3][diff]); else setupSort(COLORS, [2, 3, 4][diff], [2, 2, 2][diff]);
     left = items.length;
     items.forEach((it) => (it.el.style.transition = 'none')); // appear in place, don't fly in
     layout(); stage.offsetWidth; items.forEach((it) => (it.el.style.transition = ''));

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Treintje</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  body { background: linear-gradient(160deg, #2f7d3a, #4fa84a) fixed; }
+  .stage { display: flex; flex-direction: column; }
+  #wrap { flex: 1; min-height: 0; position: relative; margin: 0 10px; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #ctl { display: flex; gap: 8px; justify-content: center; padding: 8px 10px 12px; }
+  #ctl button { border-radius: 20px; padding: 8px 10px; background: rgba(255,255,255,.2); font-weight: 800; font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 72px; }
+  #ctl button span { font-size: 26px; line-height: 1.1; }
+  #ctl button.on { background: #ffd23f; color: #4a2a7a; box-shadow: 0 4px 0 #c9971a; }
+  #tip { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-weight: 800; font-size: 18px; pointer-events: none; text-shadow: 0 2px 4px rgba(0,0,0,.45); transition: opacity .4s; }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="wrap"><canvas id="cv"></canvas><div id="tip"></div></div>
+  <div id="ctl">
+    <button id="go"><span>▶️</span><i style="font-style:normal">Rijden</i></button>
+    <button id="erase"><span>🧽</span>Gum</button>
+    <button id="layout"><span>🗺️</span>Spoor</button>
+    <button id="clear"><span>🔄</span>Wissen</button>
+  </div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, TAU = Math.PI * 2;
+  A.header('Treintje');
+  const wrap = document.getElementById('wrap'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), tip = document.getElementById('tip');
+  const goBtn = document.getElementById('go'), eraseBtn = document.getElementById('erase');
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0], opp = (d) => (d + 2) % 4; // directions: 0 N, 1 E, 2 S, 3 W
+  const DECOR = ['🌳', '🌲', '🌳', '🏠', '🏡', '🌷', '🌼', '🐄', '🐑', '⛲', '🏫', '🌻', '🪨'];
+  const CARGO = ['🐻', '🐷', '🐰', '🐸', '🦊', '🐼', '🐯', '🐶', '🐱', '🐵'];
+  const CAR_COL = ['#ff5d73', '#4d8bff', '#ffd23f', '#9b6bff', '#2fbf4f'];
+  const SPEED = 1.7, GAP = 0.72, NCARS = 3; // speed in cells per second, distance between cars in cells
+
+  let W, H, dpr, cs, cols = 0, rows = 0, ox, oy, track = new Map(), decor = new Map();
+  let running = false, P = null, mode = 1, revBudget = 0, erasing = false, cars = [], cargo = [], smoke = [], chuffT = 0, layoutIdx = 0;
+
+  /* ---------- grid ---------- */
+  function resize() {
+    const r = wrap.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2); W = r.width; H = r.height;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const c = Math.max(4, Math.min(80, Math.max(46, Math.min(W, H) / 6.2)));
+    const nc = Math.max(4, Math.floor(W / c)), nr = Math.max(4, Math.floor(H / c));
+    cs = Math.min(W / nc, H / nr); ox = (W - cs * nc) / 2; oy = (H - cs * nr) / 2;
+    if (nc !== cols || nr !== rows) { cols = nc; rows = nr; const hadTrack = track.size > 0; track = new Map(); makeDecor(); stopTrain(); if (hadTrack) loadLayout(layoutIdx); }
+  }
+  function makeDecor() {
+    decor = new Map();
+    for (let i = 0; i < cols * rows; i++) if (Math.random() < 0.28) decor.set(i, { e: A.rand(DECOR), dx: (Math.random() - 0.5) * 0.3, dy: (Math.random() - 0.5) * 0.3 });
+  }
+  const idx = (x, y) => (x < 0 || y < 0 || x >= cols || y >= rows ? -1 : y * cols + x);
+  const nb = (i, d) => idx(i % cols + DX[d], ((i / cols) | 0) + DY[d]);
+  const center = (i) => [ox + (i % cols + 0.5) * cs, oy + (((i / cols) | 0) + 0.5) * cs];
+  const pieces = (i) => track.get(i) || [];
+  const pieceWith = (i, d) => pieces(i).find((p) => p[0] === d || p[1] === d);
+  const other = (p, d) => (p[0] === d ? p[1] : p[0]);
+  const connects = (i, d) => { const n = nb(i, d); return n >= 0 && !!pieceWith(n, opp(d)); };
+
+  function setPiece(i, a, b) {
+    if (i < 0 || a === b) return;
+    const cur = pieces(i);
+    // a straight piece across an existing perpendicular straight piece makes a crossing
+    if (a === opp(b) && cur.length === 1 && cur[0][0] === opp(cur[0][1]) && cur[0][0] % 2 !== a % 2) { track.set(i, [cur[0], [a, b]]); return; }
+    if (cur.length === 2 && a === opp(b)) { track.set(i, cur.map((p) => (p[0] % 2 === a % 2 ? [a, b] : p))); return; }
+    track.set(i, [[a, b]]);
+  }
+  // lay pieces along a list of neighbouring cells
+  function layPath(path, closed) {
+    const n = path.length;
+    for (let k = 0; k < n; k++) {
+      const i = path[k], prev = closed ? path[(k - 1 + n) % n] : path[k - 1], next = closed ? path[(k + 1) % n] : path[k + 1];
+      const dirTo = (j) => [0, 1, 2, 3].find((d) => nb(i, d) === j);
+      let a = prev != null ? dirTo(prev) : null, b = next != null ? dirTo(next) : null;
+      if (a == null && b == null) continue;
+      if (a == null) a = opp(b);
+      if (b == null) b = opp(a);
+      setPiece(i, a, b);
+    }
+  }
+
+  /* ---------- ready-made layouts ---------- */
+  function rectPath(x0, y0, x1, y1) {
+    const p = [];
+    for (let x = x0; x <= x1; x++) p.push(idx(x, y0));
+    for (let y = y0 + 1; y <= y1; y++) p.push(idx(x1, y));
+    for (let x = x1 - 1; x >= x0; x--) p.push(idx(x, y1));
+    for (let y = y1 - 1; y > y0; y--) p.push(idx(x0, y));
+    return p;
+  }
+  function figureEight() {
+    const k = Math.max(1, Math.min(3, Math.floor((cols - 1) / 2), Math.floor((rows - 1) / 2)));
+    const mx = Math.floor(cols / 2), my = Math.floor(rows / 2), p = [];
+    const go = (dx, dy, n) => { let [x, y] = p.length ? [p[p.length - 1] % cols, (p[p.length - 1] / cols) | 0] : [mx, my]; for (let s = 0; s < n; s++) { x += dx; y += dy; p.push(idx(x, y)); } };
+    p.push(idx(mx, my));
+    go(0, -1, k); go(1, 0, k); go(0, 1, k); go(-1, 0, k);      // top-right loop back into the crossing from the east
+    go(-1, 0, k); go(0, 1, k); go(1, 0, k); go(0, -1, k - 1);  // bottom-left loop, ends just below the crossing
+    return p;
+  }
+  function snake() {
+    const p = [], y0 = 1, y1 = rows - 2;
+    for (let x = 1, down = true; x < cols - 1; x += 2, down = !down) {
+      if (down) for (let y = y0; y <= y1; y++) p.push(idx(x, y)); else for (let y = y1; y >= y0; y--) p.push(idx(x, y));
+      if (x + 1 < cols - 1) p.push(idx(x + 1, down ? y1 : y0));
+    }
+    return p;
+  }
+  const LAYOUTS = [
+    () => layPath(rectPath(1, 1, cols - 2, rows - 2), true),
+    () => layPath(figureEight(), true),
+    () => { layPath(rectPath(0, 0, cols - 1, rows - 1), true); if (cols >= 7 && rows >= 7) layPath(rectPath(2, 2, cols - 3, rows - 3), true); },
+    () => layPath(snake(), false),
+  ];
+  function loadLayout(n) { track = new Map(); LAYOUTS[n % LAYOUTS.length](); for (const k of [...track.keys()]) if (k < 0) track.delete(k); }
+
+  /* ---------- moving along the track ---------- */
+  // a position is { i: cell, f: direction we entered from, t: 0..1 along that piece }
+  function advance(pos, d) {
+    let { i, f, t } = pos;
+    for (let guard = 0; guard < 500; guard++) {
+      const p = pieceWith(i, f); if (!p) return { pos: { i, f, t }, end: true };
+      if (t + d < 1) return { pos: { i, f, t: t + d }, end: false };
+      d -= 1 - t; const ex = other(p, f), n = nb(i, ex);
+      if (n < 0 || !pieceWith(n, opp(ex))) return { pos: { i, f, t: 1 }, end: true, left: d };
+      i = n; f = opp(ex); t = 0;
+    }
+    return { pos: { i, f, t }, end: true };
+  }
+  const flip = (pos) => { const p = pieceWith(pos.i, pos.f); return p ? { i: pos.i, f: other(p, pos.f), t: 1 - pos.t } : pos; };
+  function point(pos) { // centre line of a piece: straight, or a quarter circle around the shared corner
+    const p = pieceWith(pos.i, pos.f); const [cx, cy] = center(pos.i);
+    if (!p) return { x: cx, y: cy, a: 0 };
+    const a = pos.f, b = other(p, a), h = cs / 2;
+    const ax = cx + DX[a] * h, ay = cy + DY[a] * h, bx = cx + DX[b] * h, by = cy + DY[b] * h;
+    if (a === opp(b)) return { x: ax + (bx - ax) * pos.t, y: ay + (by - ay) * pos.t, a: Math.atan2(by - ay, bx - ax) };
+    const kx = ax + bx - cx, ky = ay + by - cy; // the cell corner between the two ends
+    let t0 = Math.atan2(ay - ky, ax - kx), t1 = Math.atan2(by - ky, bx - kx), dt = t1 - t0;
+    if (dt > Math.PI) dt -= TAU; if (dt < -Math.PI) dt += TAU;
+    const th = t0 + dt * pos.t;
+    return { x: kx + Math.cos(th) * h, y: ky + Math.sin(th) * h, a: th + Math.sign(dt) * Math.PI / 2 };
+  }
+  function distBehind(pos, max) { const r = advance(flip(pos), max); return r.end ? max - (r.left || 0) : max; }
+
+  function startTrain() {
+    if (!track.size) { say('Teken eerst een spoor met je vinger!'); A.play('wrong'); return; }
+    if (!P || !pieceWith(P.i, P.f)) {
+      // prefer a cell that is part of a loop-ish track: any piece whose both ends connect
+      const keys = [...track.keys()];
+      const k = keys.find((i) => pieces(i).length === 1 && connects(i, pieces(i)[0][0]) && connects(i, pieces(i)[0][1])) ?? keys[0];
+      const p = pieces(k)[0]; P = { i: k, f: connects(k, p[1]) ? p[0] : p[1], t: 0.5 };
+      // start pointing away from a dead end
+      if (!connects(k, other(p, P.f))) P = flip(P);
+      mode = 1; cargo = A.shuffle(CARGO).slice(0, NCARS);
+    }
+    running = true; paintGo(); toot();
+  }
+  function stopTrain() { running = false; paintGo(); }
+  function paintGo() { goBtn.querySelector('span').textContent = running ? '⏸️' : '▶️'; goBtn.querySelector('i').textContent = running ? 'Stop' : 'Rijden'; goBtn.classList.toggle('on', !running && track.size > 0); }
+
+  /* ---------- sounds ---------- */
+  function toot() { // two-tone steam whistle
+    const t = A.now();
+    [[587, 740], [880, 1109]].forEach(([f0, f1]) => { A.osc('sine', f0, f0 * 1.01, t, 0.45, 0.18); A.osc('triangle', f1, f1 * 1.01, t + 0.02, 0.45, 0.1); });
+    A.noise(t, 0.4, 0.06, 'bandpass', 2500, 1.5);
+  }
+  const chuff = () => A.noise(A.now(), 0.08, 0.09, 'lowpass', 900);
+  function say(text) { tip.textContent = text; tip.style.opacity = 1; clearTimeout(say.t); say.t = setTimeout(() => { tip.style.opacity = 0; }, 2600); }
+
+  /* ---------- drawing with the finger ---------- */
+  let path = null, lastPt = null;
+  function cellAt(x, y) { const cx = Math.floor((x - ox) / cs), cy = Math.floor((y - oy) / cs); return idx(cx, cy); }
+  function dangling(i) { return pieces(i).flat().find((d) => !connects(i, d)); }
+  function visit(c) {
+    if (c < 0 || !path) return;
+    const last = path[path.length - 1];
+    if (c === last) return;
+    if (erasing) { track.delete(c); path.push(c); return; }
+    if (last == null) { path.push(c); return; }
+    const dx = c % cols - last % cols, dy = ((c / cols) | 0) - ((last / cols) | 0);
+    if (Math.abs(dx) + Math.abs(dy) !== 1) { // skipped a cell: step through the corner first
+      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) { visit(idx(c % cols, (last / cols) | 0)); visit(c); }
+      return;
+    }
+    const d = [0, 1, 2, 3].find((k) => DX[k] === dx && DY[k] === dy);
+    // piece for the cell we are leaving
+    const prev = path[path.length - 2];
+    let entry;
+    if (prev != null) entry = [0, 1, 2, 3].find((k) => nb(last, k) === prev);
+    else { const dg = pieces(last).length ? dangling(last) : [0, 1, 2, 3].find((k) => k !== d && connects(last, k)); entry = dg != null && dg !== d ? dg : opp(d); }
+    setPiece(last, entry, d);
+    // the new cell gets a provisional straight piece; fixed when the finger moves on or lifts
+    if (!pieces(c).length || pieces(c).length === 1 && pieces(c)[0][0] % 2 !== d % 2 && pieces(c)[0][0] === opp(pieces(c)[0][1])) setPiece(c, opp(d), d);
+    path.push(c); A.play('step', path.length);
+  }
+  function finishPath() {
+    if (!path || erasing) { path = null; return; }
+    const last = path[path.length - 1], prev = path[path.length - 2];
+    if (last != null && prev != null) {
+      const entry = [0, 1, 2, 3].find((k) => nb(last, k) === prev);
+      // hook onto a neighbouring track end if there is one, otherwise end with a straight piece
+      const join = [0, 1, 2, 3].find((k) => k !== entry && connects(last, k));
+      if (join != null) setPiece(last, entry, join);
+      else if (!pieceWith(last, entry)) setPiece(last, entry, opp(entry));
+    }
+    path = null; paintGo();
+  }
+  function trainHit(x, y) { return [P ? point(P) : null, ...cars].some((c) => c && Math.hypot(c.x - x, c.y - y) < cs * 0.55); }
+  const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  cv.addEventListener('pointerdown', (e) => {
+    const p = pt(e);
+    if (running && trainHit(p.x, p.y)) { toot(); A.burst(e.clientX, e.clientY, ['💨', '🎵', '⭐'], 5); return; }
+    cv.setPointerCapture(e.pointerId); path = []; lastPt = p; visit(cellAt(p.x, p.y));
+    if (erasing) A.play('miss');
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!path) return; const p = pt(e);
+    const n = Math.max(1, Math.ceil(Math.hypot(p.x - lastPt.x, p.y - lastPt.y) / (cs / 4)));
+    for (let k = 1; k <= n; k++) visit(cellAt(lastPt.x + (p.x - lastPt.x) * k / n, lastPt.y + (p.y - lastPt.y) * k / n));
+    lastPt = p;
+  });
+  cv.addEventListener('pointerup', finishPath); cv.addEventListener('pointercancel', finishPath);
+
+  goBtn.addEventListener('click', () => { A.play('tap'); running ? stopTrain() : startTrain(); });
+  eraseBtn.addEventListener('click', () => { A.play('tap'); erasing = !erasing; eraseBtn.classList.toggle('on', erasing); say(erasing ? 'Veeg over het spoor om het weg te gummen' : 'Teken een spoor met je vinger'); });
+  document.getElementById('layout').addEventListener('click', () => {
+    A.play('tap'); layoutIdx = (layoutIdx + 1) % LAYOUTS.length; loadLayout(layoutIdx); P = null; erasing = false; eraseBtn.classList.remove('on'); startTrain();
+  });
+  document.getElementById('clear').addEventListener('click', () => { A.play('boing'); track = new Map(); P = null; stopTrain(); makeDecor(); say('Teken een nieuw spoor!'); });
+
+  /* ---------- animation ---------- */
+  let t0 = performance.now();
+  function step(dt) {
+    if (!running || !P) return;
+    if (!pieceWith(P.i, P.f)) { P = null; stopTrain(); return; } // track was erased under the train
+    const d = SPEED * dt;
+    if (mode === 1) {
+      const r = advance(P, d); P = r.pos;
+      if (r.end) { // dead end: whistle and push the wagons back the other way
+        mode = -1; toot(); A.play('boing');
+        revBudget = Math.max(0.6, Math.min(8, distBehind(P, NCARS * GAP + 8) - NCARS * GAP - 0.3));
+      }
+    } else {
+      const r = advance(flip(P), d); P = flip(r.pos); revBudget -= d;
+      if (r.end || revBudget <= 0) { mode = 1; toot(); }
+    }
+    chuffT -= dt; if (chuffT <= 0) { chuff(); chuffT = 0.32; }
+    if (mode === 1 && Math.random() < dt * 9 && !(A.prefs || {}).calm) { const h = point(P); smoke.push({ x: h.x, y: h.y - cs * 0.25, r: cs * 0.12, life: 1 }); }
+  }
+  function drawTrack() {
+    const g = cs * 0.15;
+    for (const [i, ps] of track) for (const p of ps) {
+      const pts = []; for (let k = 0; k <= 10; k++) pts.push(point({ i, f: p[0], t: k / 10 }));
+      ctx.lineCap = 'round'; ctx.strokeStyle = '#b8935a'; ctx.lineWidth = cs * 0.5; ctx.beginPath(); pts.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke();
+      ctx.strokeStyle = '#7a4a1e'; ctx.lineWidth = cs * 0.07;
+      for (let k = 1; k < 10; k += 2) { const q = pts[k], nx = -Math.sin(q.a), ny = Math.cos(q.a); ctx.beginPath(); ctx.moveTo(q.x - nx * g * 1.6, q.y - ny * g * 1.6); ctx.lineTo(q.x + nx * g * 1.6, q.y + ny * g * 1.6); ctx.stroke(); }
+      ctx.strokeStyle = '#d9dde3'; ctx.lineWidth = cs * 0.05;
+      [-1, 1].forEach((s) => { ctx.beginPath(); pts.forEach((q, k) => { const x = q.x - Math.sin(q.a) * g * s, y = q.y + Math.cos(q.a) * g * s; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); });
+    }
+  }
+  const emo = (sz) => `${sz}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`;
+  function drawTrain(time) {
+    cars = [];
+    if (!P) return;
+    for (let k = NCARS; k >= 1; k--) {
+      const r = advance(flip(P), k * GAP), c = point(r.pos); cars.push(c);
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-cs * 0.3, -cs * 0.2 + 3, cs * 0.6, cs * 0.4, 6); else ctx.rect(-cs * 0.3, -cs * 0.2 + 3, cs * 0.6, cs * 0.4); ctx.fill();
+      ctx.fillStyle = CAR_COL[k % CAR_COL.length]; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-cs * 0.3, -cs * 0.2, cs * 0.6, cs * 0.4, 6); else ctx.rect(-cs * 0.3, -cs * 0.2, cs * 0.6, cs * 0.4); ctx.fill();
+      ctx.restore();
+      ctx.font = emo(cs * 0.38); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000';
+      ctx.fillText(cargo[(k - 1) % cargo.length] || '📦', c.x, c.y - cs * 0.06 + (running ? Math.sin(time / 120 + k) * cs * 0.02 : 0));
+    }
+    const h = point(P); cars.push(h);
+    const a = h.a; // the engine faces along the track; when reversing it pushes the wagons
+    ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(a);
+    if (Math.cos(a) < 0) ctx.scale(1, -1); // keep the engine upright
+    ctx.scale(-1, 1); // 🚂 faces left; we want it facing along +x
+    ctx.font = emo(cs * 0.72); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000';
+    ctx.fillText('🚂', 0, running ? Math.sin(time / 90) * cs * 0.015 : 0);
+    ctx.restore();
+  }
+  function frame(time) {
+    const dt = Math.min(0.05, (time - t0) / 1000); t0 = time;
+    step(dt);
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(255,255,255,.08)';
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { ctx.beginPath(); ctx.arc(ox + (x + 0.5) * cs, oy + (y + 0.5) * cs, 2.5, 0, TAU); ctx.fill(); }
+    ctx.font = emo(cs * 0.5); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000';
+    for (const [i, d] of decor) if (!track.has(i)) { const [x, y] = center(i); ctx.fillText(d.e, x + d.dx * cs, y + d.dy * cs); }
+    drawTrack();
+    drawTrain(time);
+    smoke.forEach((s) => { s.y -= 30 * dt; s.r += 14 * dt; s.life -= dt * 0.9; ctx.fillStyle = `rgba(255,255,255,${Math.max(0, s.life) * 0.7})`; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, TAU); ctx.fill(); });
+    smoke = smoke.filter((s) => s.life > 0);
+    requestAnimationFrame(frame);
+  }
+  resize(); addEventListener('resize', resize); requestAnimationFrame(frame); paintGo();
+  A.start({ emoji: '🚂', title: 'Treintje', hint: 'Teken een spoor met je vinger en laat de trein rijden! Tik op de trein om te toeteren.' }, () => {
+    loadLayout(0); P = null; startTrain(); say('Teken zelf een spoor of kies 🗺️');
+  });
+})();
+</script>
+</body>
+</html>
