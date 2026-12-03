@@ -10,7 +10,7 @@ Het menu heeft tabbladen (Alles, Favorieten, Maken, Leren, Spelen, Samen), een r
 **Samen:** Boter, kaas en eieren, Vier op een rij
 
 ## Voor ouders (⚙️)
-Houd de knop 3 seconden ingedrukt. Daar zet je *Kleurenblind-modus* (kleuren krijgen ook een plaatje of teken), *Grote knoppen*, *Rustige modus* (minder effecten) en *Trillen* aan of uit, en kun je records wissen.
+Houd de knop 3 seconden ingedrukt. Daar zet je *Stille plek* aan (voor in een restaurant: het geluid gaat op slot en het menu toont alleen rustige spelletjes die zonder geluid werken), en *Kleurenblind-modus* (kleuren krijgen ook een plaatje of teken), *Grote knoppen*, *Rustige modus* (minder effecten) en *Trillen* aan of uit, en kun je records wissen.
 
 ## Niveaus
 De meeste spelletjes beginnen met een keuze: 🐣 Makkelijk, 🐰 Gemiddeld of 🦁 Moeilijk. Het spel onthoudt de laatste keuze; met de dierenknop bovenaan wissel je tijdens het spelen. Op Makkelijk blijft het doolhof klein en wordt het niet moeilijker.

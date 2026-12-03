@@ -9,13 +9,17 @@ const Arcade = (() => {
 
   /* ---------------- preferences (set in the ⚙️ parent corner on the menu) ----------------
      cb: colour-blind mode (colours also get a symbol), big: bigger buttons, calm: fewer effects,
-     vibrate: short buzz on hits. Each one adds a class to <html>: ar-cb, ar-big, ar-calm. */
-  const PREFS = { cb: false, big: false, calm: false, vibrate: true };
+     vibrate: short buzz on hits, quiet: "stille plek" (restaurant) mode: sound locked off and only
+     games that work without sound are shown in the menu. cb/big/calm each add a class to <html>: ar-cb, ar-big, ar-calm. */
+  const PREFS = { cb: false, big: false, calm: false, vibrate: true, quiet: false };
   const prefs = {};
   Object.keys(PREFS).forEach((k) => { const v = ls.get('ar-pref-' + k); prefs[k] = v == null ? PREFS[k] : v === '1'; });
   try { if (matchMedia('(prefers-reduced-motion: reduce)').matches && ls.get('ar-pref-calm') == null) prefs.calm = true; } catch (e) {}
   function applyPrefs() { ['cb', 'big', 'calm'].forEach((k) => document.documentElement.classList.toggle('ar-' + k, !!prefs[k])); }
-  function setPref(k, v) { prefs[k] = !!v; ls.set('ar-pref-' + k, v ? '1' : '0'); applyPrefs(); }
+  function setPref(k, v) {
+    prefs[k] = !!v; ls.set('ar-pref-' + k, v ? '1' : '0'); applyPrefs();
+    if (k === 'quiet') applyMute(); // quiet mode forces the sound off; turning it off restores the child's own choice
+  }
   applyPrefs();
   function buzz(ms = 15) { if (prefs.vibrate && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
 
@@ -26,7 +30,7 @@ const Arcade = (() => {
     list = ['games/' + m[1], ...list.filter((x) => x !== 'games/' + m[1])].slice(0, 8);
     ls.set('ar-recent', JSON.stringify(list));
   })();
-  let ctx, master, noiseBuf, muted = ls.get('ar-mute') === '1';
+  let ctx, master, noiseBuf, muted = ls.get('ar-mute') === '1' || prefs.quiet;
 
   /* ---------------- audio engine ---------------- */
   function silentWav() { // silent clip: makes iPhones play Web Audio even with the silent switch on
@@ -115,15 +119,24 @@ const Arcade = (() => {
   const BUZZ = { whack: 25, wrong: [30, 40, 30], win: [20, 60, 20, 60, 40], match: 20, pop: 10, drop: 15, ding: 15 };
   function play(name, ...args) { if (BUZZ[name]) buzz(BUZZ[name]); if (muted || !wake()) return; const f = sfx[name]; if (f) f(...args); }
 
+  function applyMute() {
+    muted = prefs.quiet || ls.get('ar-mute') === '1';
+    if (master) master.gain.value = muted ? 0 : 0.85;
+    if (muted && window.speechSynthesis) speechSynthesis.cancel();
+  }
   function setMuted(m) {
+    if (prefs.quiet) return; // locked off in quiet-place mode
     muted = m; ls.set('ar-mute', m ? '1' : '0');
     if (master) master.gain.value = m ? 0 : 0.85;
     if (m && window.speechSynthesis) speechSynthesis.cancel();
   }
   function bindMute(b) {
-    const paint = () => { b.textContent = muted ? '🔇' : '🔊'; };
+    const paint = () => { b.textContent = prefs.quiet ? '🤫' : muted ? '🔇' : '🔊'; };
     paint();
-    b.addEventListener('click', () => { setMuted(!muted); paint(); if (!muted) play('tap'); });
+    b.addEventListener('click', () => {
+      if (prefs.quiet) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; } // parent locked the sound off
+      setMuted(!muted); paint(); if (!muted) play('tap');
+    });
   }
   function say(text) {
     if (muted || !window.speechSynthesis) return;

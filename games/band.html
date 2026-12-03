@@ -576,5 +576,7 @@
 
 })();
 </script>
+<script>/* standalone page (no shared.js): still remember it for the menu's "Laatst gespeeld" row */
+try { const k = 'ar-recent', me = 'games/band.html', l = JSON.parse(localStorage.getItem(k) || '[]'); localStorage.setItem(k, JSON.stringify([me, ...l.filter((x) => x !== me)].slice(0, 8))); } catch (e) {}</script>
 </body>
 </html>

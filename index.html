@@ -40,6 +40,7 @@
   #tabs, #tabs * { touch-action: pan-x; }
   #tabs button { flex: 0 0 auto; border-radius: 18px; padding: 8px 14px; background: rgba(255,255,255,.16); font-weight: 900; font-size: 15px; white-space: nowrap; }
   #tabs button.on { background: var(--gold); color: var(--ink); box-shadow: 0 3px 0 #c9971a; }
+  .quietbar { margin: 2px 0 8px; padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,.14); font-weight: 800; font-size: 14px; text-align: center; }
   .empty { text-align: center; opacity: .85; font-weight: 700; padding: 30px 10px; line-height: 1.5; }
   html.ar-big .tile { font-size: 19px; } html.ar-big .tile i { font-size: 66px; } html.ar-big #tabs button { font-size: 18px; padding: 11px 16px; }
   /* splash */
@@ -116,6 +117,11 @@
     { id: 'play', t: '🎮 Spelen', h: 'Spelen', g: ['bubbles', 'maze', 'whack', 'simon', 'driving', 'fishing', 'hideseek', 'feed', 'garden', 'pet'] },
     { id: 'two', t: '👫 Samen', h: "Met z'n tweeën of tegen de computer", g: ['tictactoe', 'connect4'] },
   ];
+  // "Stille plek" (quiet place, e.g. a restaurant): only games that are calm and still work with the sound off.
+  // Left out: games that are about making or hearing sound (band, piano, voice, animals, colours) and hectic ones (whack, driving).
+  const QUIET = ['artist', 'stickers', 'dressup', 'blocks', 'train', 'sparkle', 'shapes', 'patterns', 'dots', 'puzzle', 'memory', 'spotdiff',
+    'bubbles', 'maze', 'simon', 'fishing', 'hideseek', 'feed', 'garden', 'pet', 'tictactoe', 'connect4'];
+  const ok = (k) => G[k] && (!A.prefs.quiet || QUIET.includes(k));
   const keyOf = (path) => (path.match(/games\/([\w-]+)\.html/) || [])[1];
   const load = (k, d) => { try { return JSON.parse(A.ls.get(k)) || d; } catch (e) { return d; } };
   let favs = load('ar-favs', []), tab = A.ls.get('ar-tab') || 'all';
@@ -125,7 +131,7 @@
     const [e, n, sub, a, b] = G[k];
     return `<a class="tile" href="games/${k}.html" data-k="${k}" style="--a:${a};--b:${b}">${favs.includes(k) ? '<i class="fav">⭐</i>' : ''}<i>${e}</i>${n}<small>${sub}</small></a>`;
   };
-  const grid = (ks) => `<div class="grid">${ks.map(tile).join('')}</div>`;
+  const grid = (ks) => `<div class="grid">${ks.filter(ok).map(tile).join('')}</div>`;
 
   function drawTabs() {
     const list = [['all', '🏠 Alles'], ...(favs.length ? [['fav', '⭐ Favorieten']] : []), ...CATS.map((c) => [c.id, c.t])];
@@ -134,9 +140,9 @@
   }
   function draw() {
     drawTabs();
-    let h = '';
+    let h = A.prefs.quiet ? '<div class="quietbar">🤫 Stille plek: alleen rustige spelletjes, geluid uit</div>' : '';
     if (tab === 'all') {
-      const recent = load('ar-recent', []).map(keyOf).filter((k) => G[k]).slice(0, 6);
+      const recent = load('ar-recent', []).map(keyOf).filter(ok).slice(0, 6);
       if (recent.length) h += `<div class="sec">🕘 Laatst gespeeld</div><div class="recent">${recent.map(tile).join('')}</div>`;
       CATS.forEach((c) => { h += `<div class="sec">${c.h}</div>${grid(c.g)}`; });
     } else if (tab === 'fav') {
@@ -171,11 +177,12 @@
   menu.addEventListener('click', (e) => { if (longDone) { e.preventDefault(); longDone = false; } });
 
   document.getElementById('surprise').addEventListener('click', () => {
-    const all = Object.keys(G); A.play('tap'); location.href = `games/${all[(Math.random() * all.length) | 0]}.html`;
+    const all = Object.keys(G).filter(ok); A.play('tap'); location.href = `games/${all[(Math.random() * all.length) | 0]}.html`;
   });
 
   /* ---------- parent corner: hold for 3 seconds so little hands don't wander in ---------- */
   const PREFS = [
+    ['quiet', '🤫', 'Stille plek', 'Voor in een restaurant: geluid uit en alleen rustige spelletjes die zonder geluid werken'],
     ['cb', '👁️', 'Kleurenblind-modus', 'Kleuren krijgen ook een plaatje of teken'],
     ['big', '🔍', 'Grote knoppen', 'Grotere knoppen en letters'],
     ['calm', '🌙', 'Rustige modus', 'Minder confetti en bewegende effecten'],
@@ -203,7 +210,7 @@
     el.innerHTML = `<button class="ib homebtn" aria-label="Klaar">✖</button><div><h1>Instellingen</h1><p style="margin-bottom:14px">Geldt voor alle spelletjes</p><div class="prefs">${
       PREFS.map(([k, e, n, d]) => `<button class="pref" data-k="${k}"><i>${e}</i><span><b>${n}</b><small>${d}</small></span><div class="sw ${A.prefs[k] ? 'on' : ''}"></div></button>`).join('')
     }<button class="pref" data-k="reset"><i>🧹</i><span><b>Records wissen</b><small>Scores en gekozen niveaus op nul (tekeningen, tuin en huisdier blijven)</small></span></button></div></div>`;
-    el.querySelector('.homebtn').addEventListener('click', () => { el.remove(); draw(); });
+    el.querySelector('.homebtn').addEventListener('click', () => { el.remove(); draw(); paintMute(); });
     el.querySelectorAll('.pref').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.k;
       if (k === 'reset') {
@@ -233,7 +240,9 @@
   // ask the browser to keep saved drawings, garden and pet even when storage gets tight
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 
-  A.bindMute(document.getElementById('arMute'));
+  const muteBtn = document.getElementById('arMute');
+  const paintMute = () => { muteBtn.textContent = A.prefs.quiet ? '🤫' : A.muted ? '🔇' : '🔊'; };
+  A.bindMute(muteBtn);
   draw();
 })();
 </script>

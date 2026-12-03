@@ -1,5 +1,5 @@
 // Network-first so updates show up; falls back to the cache so everything works offline.
-const V = 'tiny-arcade-v4';
+const V = 'tiny-arcade-v5';
 const FILES = [
   './', 'index.html', 'shared.css', 'shared.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',
   'games/band.html', 'games/artist.html', 'games/stickers.html', 'games/memory.html', 'games/bubbles.html', 'games/maze.html',
