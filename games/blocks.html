@@ -31,23 +31,268 @@
   const A = Arcade, TAU = Math.PI * 2;
   A.header('Blokken bouwen', { extra: '<button class="ib" id="reset" aria-label="Alles weghalen">🔄</button>' });
   const wrap = document.getElementById('wrap'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'), tray = document.getElementById('tray'), hint = document.getElementById('hint');
-  // shapes in grid units [w, h]; every block collides as a rectangle (simple and stable for little builders)
+  // block shapes in grid units [w, h]; each one is a real physics body (box, triangle or ball)
   const SHAPES = [
     { k: 'sq', w: 1, h: 1 }, { k: 'wide', w: 2, h: 1 }, { k: 'plank', w: 3, h: 0.5 }, { k: 'tall', w: 1, h: 2 },
     { k: 'tri', w: 2, h: 1 }, { k: 'ball', w: 1, h: 1 },
   ];
   const COLORS = ['#ff5d73', '#ffb02e', '#ffd21f', '#2fbf4f', '#2d7dff', '#a24bff', '#ff6bb5', '#22c7e8'];
-  let W, H, dpr, U, ground, blocks = [], debris = [], ball = null, held = null, ci = 0, hintShown = true;
+  const MAX_BLOCKS = 45;
+  let uid = 0, memo = new Map(), W, H, dpr, U = 50, ground, bodies = [], statics = [], debris = [], ball = null, held = null, ci = 0, hintShown = true, lastSnd = 0;
 
-  function resize() {
-    const r = wrap.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2);
-    const oldW = W, oldG = ground; W = r.width; H = r.height;
-    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    U = Math.max(34, Math.min(70, Math.min(W, H) / 7)); ground = H - 18;
-    if (oldW) blocks.forEach((b) => { b.x = Math.min(W - b.w, b.x * W / oldW); b.y += ground - oldG; b.w = b.sw * U; b.h = b.sh * U; });
+  /* =====================================================================
+     Tiny 2D rigid-body engine: convex polygons + circles, impulse solver with
+     friction, positional correction, sub-stepping and sleeping (so towers that
+     stand stay perfectly still, and towers that shouldn't stand topple over).
+     ===================================================================== */
+  const GRAV = 38;             // gravity in block-sizes per second²
+  const SUB = 6, ITER = 12;    // physics sub-steps per frame, solver passes per sub-step
+  const SLOP = 0.5, PCT = 0.25; // allowed overlap in px, share of overlap fixed per sub-step
+  const crs = (ax, ay, bx, by) => ax * by - ay * bx;
+
+  function geom(k, scale = 1) {
+    const s = SHAPES.find((q) => q.k === k), w = s.w * U * scale, h = s.h * U * scale;
+    if (k === 'ball') return { r: w / 2 - 1 };
+    if (k === 'tri') return { lv: [[-w / 2, h / 3], [0, -2 * h / 3], [w / 2, h / 3]] }; // around the centre of mass
+    return { lv: [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], bw: w, bh: h };
+  }
+  function setShape(b, g, density) {
+    Object.assign(b, { r: 0, lv: null, bw: 0, bh: 0 }, g);
+    if (b.r) { const m = density * Math.PI * b.r * b.r; b.m = m; b.I = m * b.r * b.r / 2; }
+    else {
+      b.ln = b.lv.map((v, i) => {
+        const q = b.lv[(i + 1) % b.lv.length]; let nx = q[1] - v[1], ny = -(q[0] - v[0]); const l = Math.hypot(nx, ny); nx /= l; ny /= l;
+        if (nx * v[0] + ny * v[1] < 0) { nx = -nx; ny = -ny; } // point outwards
+        return [nx, ny];
+      });
+      let m = 0, I = 0;
+      b.lv.forEach((p, i) => { const q = b.lv[(i + 1) % b.lv.length], tm = density * Math.abs(crs(p[0], p[1], q[0], q[1])) / 2; m += tm; I += tm / 6 * (p[0] * p[0] + p[1] * p[1] + p[0] * q[0] + p[1] * q[1] + q[0] * q[0] + q[1] * q[1]); });
+      b.m = m; b.I = I;
+    }
+    b.invM = b.isStatic ? 0 : 1 / b.m; b.invI = b.isStatic ? 0 : 1 / b.I;
+    updateWorld(b);
+  }
+  function makeBody(k, x, y, o = {}) {
+    const b = { id: ++uid, k, x, y, a: 0, vx: 0, vy: 0, w: 0, c: o.c || COLORS[ci++ % COLORS.length], mu: o.mu || 0.7, e: o.e || 0.04, sleeping: false, sleepT: 0, ...o };
+    setShape(b, geom(k, o.scale || 1), (o.density || 1) / (U * U));
+    return b;
+  }
+  function makeStatic(cx, cy, hw, hh, wall) {
+    const b = { id: ++uid, k: 'static', x: cx, y: cy, a: 0, vx: 0, vy: 0, w: 0, isStatic: true, wall, mu: 0.8, e: 0 };
+    setShape(b, { lv: [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]] }, 1);
+    return b;
+  }
+  function updateWorld(b) {
+    const c = Math.cos(b.a), s = Math.sin(b.a);
+    if (b.r) { b.minX = b.x - b.r; b.maxX = b.x + b.r; b.minY = b.y - b.r; b.maxY = b.y + b.r; return; }
+    b.wv = b.lv.map(([lx, ly]) => [b.x + lx * c - ly * s, b.y + lx * s + ly * c]);
+    b.wn = b.ln.map(([nx, ny]) => [nx * c - ny * s, nx * s + ny * c]);
+    b.minX = Math.min(...b.wv.map((p) => p[0])); b.maxX = Math.max(...b.wv.map((p) => p[0]));
+    b.minY = Math.min(...b.wv.map((p) => p[1])); b.maxY = Math.max(...b.wv.map((p) => p[1]));
   }
 
-  // tray icons
+  /* ---------- collision detection (normal always points from a to b) ---------- */
+  const contact = (a, b, nx, ny, px, py, d, f = 'c') => ({ a, b, nx, ny, px, py, d, key: a.id + ':' + b.id + ':' + f });
+  function maxSep(P, Q) {
+    let best = -Infinity, bi = 0;
+    for (let i = 0; i < P.wv.length; i++) {
+      const [nx, ny] = P.wn[i], [vx, vy] = P.wv[i]; let mn = Infinity;
+      for (const [px, py] of Q.wv) { const s = (px - vx) * nx + (py - vy) * ny; if (s < mn) mn = s; }
+      if (mn > best) { best = mn; bi = i; }
+    }
+    return [best, bi];
+  }
+  function clip(pts, nx, ny, off, tag) { // keep the part of segment pts where dot(n, p) <= off; points keep a feature tag
+    const [p, q] = pts, dp = p[0] * nx + p[1] * ny - off, dq = q[0] * nx + q[1] * ny - off, res = [];
+    if (dp <= 0) res.push(p); if (dq <= 0) res.push(q);
+    if (dp * dq < 0) { const t = dp / (dp - dq); res.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, tag]); }
+    return res;
+  }
+  function polyPoly(a, b, out) {
+    const [sa, ia] = maxSep(a, b); if (sa > 0) return;
+    const [sb, ib] = maxSep(b, a); if (sb > 0) return;
+    let R = a, I = b, fi = ia, flip = false;
+    if (sb > sa + 1.5) { R = b; I = a; fi = ib; flip = true; } // prefer a fixed choice, so remembered impulses stay valid
+    const n = R.wv.length, [v1x, v1y] = R.wv[fi], [v2x, v2y] = R.wv[(fi + 1) % n], [nx, ny] = R.wn[fi];
+    let j = 0, mn = Infinity; // incident face: the one facing the reference face most
+    for (let k = 0; k < I.wn.length; k++) { const d = I.wn[k][0] * nx + I.wn[k][1] * ny; if (d < mn) { mn = d; j = k; } }
+    const j2 = (j + 1) % I.wv.length;
+    let pts = [[...I.wv[j], 'v' + j], [...I.wv[j2], 'v' + j2]];
+    let tx = v2x - v1x, ty = v2y - v1y; const tl = Math.hypot(tx, ty); tx /= tl; ty /= tl;
+    pts = clip(pts, -tx, -ty, -(tx * v1x + ty * v1y), 'c1'); if (pts.length < 2) return;
+    pts = clip(pts, tx, ty, tx * v2x + ty * v2y, 'c2'); if (pts.length < 2) return;
+    for (const [px, py, tag] of pts) {
+      const sep = (px - v1x) * nx + (py - v1y) * ny;
+      if (sep > 0) continue;
+      const c = contact(a, b, flip ? -nx : nx, flip ? -ny : ny, px - nx * sep / 2, py - ny * sep / 2, -sep, (flip ? 'B' : 'A') + fi + tag);
+      // remember the contact in each body's own frame, so overlap can be fixed later with the bodies' new positions AND angles
+      c.ref = R; c.inc = I; [c.lnx, c.lny] = R.ln[fi]; [c.lpx, c.lpy] = R.lv[fi]; [c.lix, c.liy] = toLocal(I, px, py);
+      out.push(c);
+    }
+  }
+  function toLocal(b, x, y) { const c = Math.cos(b.a), s = Math.sin(b.a), dx = x - b.x, dy = y - b.y; return [dx * c + dy * s, -dx * s + dy * c]; }
+  function toWorld(b, lx, ly) { const c = Math.cos(b.a), s = Math.sin(b.a); return [b.x + lx * c - ly * s, b.y + lx * s + ly * c]; }
+  function polyCircle(P, C, out) {
+    const cx = C.x, cy = C.y, r = C.r, n = P.wv.length; let s = -Infinity, fi = 0;
+    for (let i = 0; i < n; i++) { const [vx, vy] = P.wv[i], [nx, ny] = P.wn[i], d = (cx - vx) * nx + (cy - vy) * ny; if (d > r) return; if (d > s) { s = d; fi = i; } }
+    const [v1x, v1y] = P.wv[fi], [v2x, v2y] = P.wv[(fi + 1) % n], [nx, ny] = P.wn[fi];
+    const u1 = (cx - v1x) * (v2x - v1x) + (cy - v1y) * (v2y - v1y), u2 = (cx - v2x) * (v1x - v2x) + (cy - v2y) * (v1y - v2y);
+    if (s <= 0 || (u1 > 0 && u2 > 0)) { out.push(contact(P, C, nx, ny, cx - nx * r, cy - ny * r, r - s)); return; }
+    const qx = u1 <= 0 ? v1x : v2x, qy = u1 <= 0 ? v1y : v2y, dx = cx - qx, dy = cy - qy, d = Math.hypot(dx, dy);
+    if (d > r || d < 1e-9) return;
+    out.push(contact(P, C, dx / d, dy / d, qx, qy, r - d));
+  }
+  function collide(a, b, out) {
+    if (a.r && b.r) {
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy); if (d > a.r + b.r) return;
+      const nx = d > 1e-9 ? dx / d : 0, ny = d > 1e-9 ? dy / d : -1;
+      out.push(contact(a, b, nx, ny, a.x + nx * a.r, a.y + ny * a.r, a.r + b.r - d));
+    } else if (a.r) polyCircle(b, a, out);
+    else if (b.r) polyCircle(a, b, out);
+    else polyPoly(a, b, out);
+  }
+
+  /* ---------- solver ---------- */
+  const SLEEP_V = () => U * 0.08, SLEEP_W = 0.08;
+  const frozen = (b) => b.isStatic || b.sleeping || (held && held.b === b); // acts like an unmovable body in the solver
+  const idle = (b) => b.isStatic || b.sleeping;
+  const isHeld = (b) => held && held.b === b;
+  const moving = (b) => !b.isStatic && !b.sleeping && ((held && held.b === b) || Math.hypot(b.vx, b.vy) > SLEEP_V() * 2 || Math.abs(b.w) > SLEEP_W * 2);
+  function wake(b) { if (b.sleeping) { b.sleeping = false; b.sleepT = 0; } }
+  function wakeAll() { bodies.forEach(wake); }
+
+  function impactSound(vn, c) {
+    const now = performance.now(); if (now - lastSnd < 55 || vn > -4 * U) return; lastSnd = now;
+    const vol = Math.min(0.45, -vn / (28 * U)), t = A.now();
+    if (c.a.kick || c.b.kick) { A.osc('sine', 140, 70, t, 0.16, vol + 0.1); return; }
+    A.osc('triangle', 260 + Math.random() * 180, 130, t, 0.07, vol); A.noise(t, 0.05, vol * 0.6, 'bandpass', 900 + Math.random() * 600, 2);
+    if (-vn > 9 * U) A.buzz(12);
+  }
+
+  function step(h) {
+    const g = GRAV * U;
+    for (const b of bodies) {
+      if (frozen(b)) continue;
+      b.vy += g * h;
+      b.vx *= 1 / (1 + h * 0.08); b.vy *= 1 / (1 + h * 0.08); b.w *= 1 / (1 + h * 0.6);
+    }
+    // find touching pairs
+    const cs = [];
+    for (let i = 0; i < bodies.length; i++) {
+      const a = bodies[i];
+      for (let j = i + 1; j < bodies.length; j++) {
+        const b = bodies[j];
+        if (a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY) continue;
+        if ((idle(a) && idle(b)) || isHeld(a) || isHeld(b)) continue; // the block in your hand floats through the others
+        collide(a, b, cs);
+      }
+      for (const s of statics) {
+        if (s.wall && a.noWalls) continue;
+        if (a.maxX < s.minX || s.maxX < a.minX || a.maxY < s.minY || s.maxY < a.minY || frozen(a)) continue;
+        collide(s, a, cs);
+      }
+    }
+    // a moving body bumping into a sleeping one wakes it up
+    for (const c of cs) { if (c.a.sleeping && moving(c.b)) wake(c.a); if (c.b.sleeping && moving(c.a)) wake(c.b); }
+    for (const c of cs) {
+      const a = c.a, b = c.b;
+      c.imA = frozen(a) ? 0 : a.invM; c.iiA = frozen(a) ? 0 : a.invI; c.imB = frozen(b) ? 0 : b.invM; c.iiB = frozen(b) ? 0 : b.invI;
+      c.rax = c.px - a.x; c.ray = c.py - a.y; c.rbx = c.px - b.x; c.rby = c.py - b.y;
+      const rnA = crs(c.rax, c.ray, c.nx, c.ny), rnB = crs(c.rbx, c.rby, c.nx, c.ny);
+      const kn = c.imA + c.imB + c.iiA * rnA * rnA + c.iiB * rnB * rnB; c.mn = kn > 0 ? 1 / kn : 0;
+      const tx = -c.ny, ty = c.nx, rtA = crs(c.rax, c.ray, tx, ty), rtB = crs(c.rbx, c.rby, tx, ty);
+      const kt = c.imA + c.imB + c.iiA * rtA * rtA + c.iiB * rtB * rtB; c.mt = kt > 0 ? 1 / kt : 0;
+      const vn = relN(c);
+      c.bounce = vn < -2 * U ? -Math.max(a.e, b.e) * vn : 0;
+      c.mu = Math.sqrt(a.mu * b.mu);
+      const old = memo.get(c.key); c.Pn = old ? old[0] : 0; c.Pt = old ? old[1] : 0;
+      if (c.Pn || c.Pt) push(c, c.nx * c.Pn - c.ny * c.Pt, c.ny * c.Pn + c.nx * c.Pt); // warm start: makes stacks steady
+      if (!old) impactSound(vn, c);
+    }
+    for (let it = 0; it < ITER; it++) for (const c of cs) {
+      if (!c.mn) continue;
+      let dP = c.mn * (-relN(c) + c.bounce); const P0 = c.Pn; c.Pn = Math.max(P0 + dP, 0); dP = c.Pn - P0;
+      push(c, c.nx * dP, c.ny * dP);
+      const tx = -c.ny, ty = c.nx; let dT = c.mt * -relT(c, tx, ty); const T0 = c.Pt, f = c.mu * c.Pn;
+      c.Pt = Math.max(-f, Math.min(f, T0 + dT)); dT = c.Pt - T0;
+      push(c, tx * dT, ty * dT);
+    }
+    memo = new Map(cs.map((c) => [c.key, [c.Pn, c.Pt]]));
+    // move
+    for (const b of bodies) {
+      if (b.isStatic || b.sleeping || isHeld(b)) continue;
+      b.x += b.vx * h; b.y += b.vy * h; b.a += b.w * h;
+    }
+    // fix overlap by moving AND turning bodies a little (no extra speed, so no jitter and no slow leaning)
+    for (let it = 0; it < 4; it++) for (const c of cs) {
+      if (!c.ref) continue;
+      const R = c.ref, I = c.inc, rFirst = R === c.a;
+      const imR = rFirst ? c.imA : c.imB, iiR = rFirst ? c.iiA : c.iiB, imI = rFirst ? c.imB : c.imA, iiI = rFirst ? c.iiB : c.iiA;
+      if (!imR && !imI) continue;
+      const cr = Math.cos(R.a), sr = Math.sin(R.a), nx = c.lnx * cr - c.lny * sr, ny = c.lnx * sr + c.lny * cr;
+      const [p1x, p1y] = toWorld(R, c.lpx, c.lpy), [qx, qy] = toWorld(I, c.lix, c.liy);
+      const sep = (qx - p1x) * nx + (qy - p1y) * ny;
+      const C = Math.max(-0.2 * U, Math.min(0, 0.2 * (sep + SLOP))); if (!C) continue;
+      const rRx = qx - R.x, rRy = qy - R.y, rIx = qx - I.x, rIy = qy - I.y;
+      const rnR = crs(rRx, rRy, nx, ny), rnI = crs(rIx, rIy, nx, ny), K = imR + imI + iiR * rnR * rnR + iiI * rnI * rnI;
+      if (K <= 0) continue;
+      const imp = -C / K, Px = nx * imp, Py = ny * imp;
+      R.x -= imR * Px; R.y -= imR * Py; R.a -= iiR * crs(rRx, rRy, Px, Py);
+      I.x += imI * Px; I.y += imI * Py; I.a += iiI * crs(rIx, rIy, Px, Py);
+    }
+    for (const c of cs) { // circles: simple push apart
+      if (c.ref) continue;
+      const tot = c.imA + c.imB; if (!tot) continue;
+      const k = Math.max(c.d - SLOP, 0) / tot * PCT;
+      if (c.imA) { c.a.x -= c.nx * k * c.imA; c.a.y -= c.ny * k * c.imA; }
+      if (c.imB) { c.b.x += c.nx * k * c.imB; c.b.y += c.ny * k * c.imB; }
+    }
+    for (const b of bodies) {
+      if (b.isStatic) continue;
+      updateWorld(b);
+      if (b.sleeping || (held && held.b === b)) continue;
+      // fall asleep after being still for a moment
+      if (Math.hypot(b.vx, b.vy) < SLEEP_V() && Math.abs(b.w) < SLEEP_W) { b.sleepT += h; if (b.sleepT > 0.6) { b.sleeping = true; b.vx = b.vy = b.w = 0; } }
+      else b.sleepT = 0;
+    }
+  }
+  function relN(c) {
+    const a = c.a, b = c.b;
+    return (b.vx - b.w * c.rby - a.vx + a.w * c.ray) * c.nx + (b.vy + b.w * c.rbx - a.vy - a.w * c.rax) * c.ny;
+  }
+  function relT(c, tx, ty) {
+    const a = c.a, b = c.b;
+    return (b.vx - b.w * c.rby - a.vx + a.w * c.ray) * tx + (b.vy + b.w * c.rbx - a.vy - a.w * c.rax) * ty;
+  }
+  function push(c, px, py) {
+    const a = c.a, b = c.b;
+    if (c.imA) { a.vx -= px * c.imA; a.vy -= py * c.imA; a.w -= c.iiA * crs(c.rax, c.ray, px, py); }
+    if (c.imB) { b.vx += px * c.imB; b.vy += py * c.imB; b.w += c.iiB * crs(c.rbx, c.rby, px, py); }
+  }
+  function overlapsSomething(b) {
+    const cs = [];
+    for (const o of bodies) if (o !== b && !(b.maxX < o.minX || o.maxX < b.minX || b.maxY < o.minY || o.maxY < b.minY)) collide(o, b, cs);
+    return cs.some((c) => c.d > 3);
+  }
+  function inside(b, x, y, pad) {
+    if (b.r) return Math.hypot(x - b.x, y - b.y) <= b.r + pad;
+    return b.wv.every(([vx, vy], i) => (x - vx) * b.wn[i][0] + (y - vy) * b.wn[i][1] <= pad);
+  }
+
+  /* ---------- world size ---------- */
+  function resize() {
+    const r = wrap.getBoundingClientRect(); dpr = Math.min(devicePixelRatio || 1, 2);
+    const oldW = W, oldG = ground, oldU = U; W = r.width; H = r.height;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    U = Math.max(34, Math.min(70, Math.min(W, H) / 7)); ground = H - 18;
+    statics = [makeStatic(W / 2, ground + 500, W + 2000, 500), makeStatic(-500, ground - 4000, 500, 4500, true), makeStatic(W + 500, ground - 4000, 500, 4500, true)];
+    if (oldW) bodies.forEach((b) => {
+      const k = U / oldU; b.x = b.x * W / oldW; b.y = ground - (oldG - b.y) * k; b.vx = b.vy = b.w = 0;
+      setShape(b, geom(b.k, b.scale || 1), (b.density || 1) / (U * U)); wake(b);
+    });
+  }
+
+  /* ---------- tray ---------- */
   SHAPES.forEach((s, i) => {
     const b = document.createElement('button'), c = COLORS[i % COLORS.length], sz = 10;
     let st = `width:${s.w * sz * 1.4}px;height:${s.h * sz * 1.4}px;background:${c};border-radius:5px`;
@@ -57,149 +302,145 @@
   });
   tray.insertAdjacentHTML('beforeend', '<button class="kick" id="kick" aria-label="Omgooien">⚽</button>');
 
-  function newBlock(s, x, y) {
-    const c = COLORS[ci++ % COLORS.length];
-    return { k: s.k, sw: s.w, sh: s.h, w: s.w * U, h: s.h * U, x, y, vy: 0, vx: 0, c, rot: 0, tip: 0 };
-  }
-
-  /* ---------- dragging ---------- */
+  /* ---------- dragging: the held block follows your finger and can push others; let go to drop or throw it ---------- */
   const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  function holdAt(b, p, offX, offY) { held = { b, offX, offY, id: null }; b.x = p.x - offX; b.y = p.y - offY; b.vx = b.vy = 0; b.rot = 0; b.tip = 0; }
+  const blockCount = () => bodies.filter((b) => !b.kick).length;
+  function grab(b, p, id, fresh) {
+    wakeAll();
+    held = { b, id, fresh, moved: false, ox: p.x - b.x, oy: p.y - b.y, tx: b.x, ty: b.y, fx: p.x, fy: p.y, ft: performance.now(), fvx: 0, fvy: 0 };
+    b.vx = b.vy = b.w = 0;
+    bodies.splice(bodies.indexOf(b), 1); bodies.push(b); // draw on top
+    A.play('tap');
+  }
   tray.addEventListener('pointerdown', (e) => {
     const t = e.target.closest('button'); if (!t || t.id === 'kick' || held || ball) return;
-    const s = SHAPES[+t.dataset.i], b = newBlock(s, 0, 0); blocks.push(b);
-    holdAt(b, pt(e), b.w / 2, b.h / 2); held.id = e.pointerId; held.fresh = true; A.play('tap');
-    if (blocks.length > 45) blocks.shift();
+    const p = pt(e), b = makeBody(SHAPES[+t.dataset.i].k, p.x, p.y); bodies.push(b);
+    grab(b, p, e.pointerId, true); held.ox = 0; held.oy = 0;
+    if (blockCount() > MAX_BLOCKS) { const old = bodies.find((q) => !q.kick && q !== b); if (old) { puff(old); bodies.splice(bodies.indexOf(old), 1); wakeAll(); } }
   });
   cv.addEventListener('pointerdown', (e) => {
     if (held || ball) return; const p = pt(e);
-    for (let i = blocks.length - 1; i >= 0; i--) {
-      const b = blocks[i]; if (p.x > b.x - 6 && p.x < b.x + b.w + 6 && p.y > b.y - 6 && p.y < b.y + b.h + 6) {
-        blocks.splice(i, 1); blocks.push(b); holdAt(b, p, p.x - b.x, p.y - b.y); held.id = e.pointerId; A.play('tap'); return;
-      }
-    }
+    for (let i = bodies.length - 1; i >= 0; i--) if (!bodies[i].kick && inside(bodies[i], p.x, p.y, 6)) { grab(bodies[i], p, e.pointerId, false); return; }
   });
   addEventListener('pointermove', (e) => {
-    if (!held || e.pointerId !== held.id) return; const p = pt(e), b = held.b;
-    b.x = Math.max(0, Math.min(W - b.w, p.x - held.offX)); b.y = Math.min(ground - b.h, p.y - held.offY);
-    if (p.y < H) held.moved = true;
+    if (!held || e.pointerId !== held.id) return; const p = pt(e);
+    held.tx = p.x - held.ox; held.ty = p.y - held.oy; if (p.y < H) held.moved = true;
+    // finger speed (smoothed), used when you let go so you can toss a block
+    const now = performance.now(), dts = Math.max(0.008, (now - held.ft) / 1000);
+    held.fvx = held.fvx * 0.5 + (p.x - held.fx) / dts * 0.5; held.fvy = held.fvy * 0.5 + (p.y - held.fy) / dts * 0.5;
+    held.fx = p.x; held.fy = p.y; held.ft = now;
     if (hintShown) { hintShown = false; hint.style.opacity = 0; }
   });
   function release(e) {
-    if (!held || e.pointerId !== held.id) return; const b = held.b, fresh = held.fresh && !held.moved; held = null;
+    if (!held || e.pointerId !== held.id) return; const b = held.b, fresh = held.fresh && !held.moved;
+    const still = performance.now() - held.ft > 90; // finger stopped before letting go: just drop it
+    b.vx = still ? 0 : held.fvx * 0.7; b.vy = still ? 0 : held.fvy * 0.7; b.w = 0;
+    held = null; wakeAll();
     if (pt(e).y > H + 10) {
-      if (fresh) { b.x = Math.max(0, Math.min(W - b.w, W / 2 - b.w / 2 + (Math.random() - 0.5) * U * 2)); b.y = -b.h; hintShown = false; hint.style.opacity = 0; } // just tapped the tray: drop it from the sky
-      else { blocks.splice(blocks.indexOf(b), 1); A.play('pop'); return; } // dragged back onto the tray: gone
+      if (fresh) { // just tapped the tray: drop it from the sky
+        b.x = Math.max(U, Math.min(W - U, W / 2 + (Math.random() - 0.5) * U * 2)); b.y = -U * 1.2; b.vx = b.vy = b.w = 0;
+        updateWorld(b); hintShown = false; hint.style.opacity = 0;
+      } else { puff(b); bodies.splice(bodies.indexOf(b), 1); A.play('pop'); return; } // dragged back onto the tray: gone
     }
-    // dropped inside other blocks: lift it until it is free
-    for (let n = 0; n < 60; n++) { const o = blocks.find((q) => q !== b && overlap(b, q)); if (!o) break; b.y = o.y - b.h - 0.5; }
-    if (b.y < -b.h) b.y = -b.h;
+    // let go inside other blocks: lift it until it is free
+    for (let n = 0; n < 60 && overlapsSomething(b); n++) { b.y -= U / 4; updateWorld(b); }
+    // throwing: keep some of the finger's speed
+    const sp = Math.hypot(b.vx, b.vy), max = 14 * U; if (sp > max) { b.vx *= max / sp; b.vy *= max / sp; }
   }
   addEventListener('pointerup', release); addEventListener('pointercancel', release);
-
-  const xo = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-  const overlap = (a, b) => xo(a, b) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
-
-  /* ---------- physics: falling boxes that stack, slide off when they hang over too far ---------- */
-  const G = 2200;
-  function step(dt) {
-    const order = blocks.filter((b) => !held || b !== held.b).sort((a, b) => (b.y + b.h) - (a.y + a.h));
-    for (const b of order) {
-      const bottom = b.y + b.h;
-      // find what is right below this block
-      let land = ground, sup = [];
-      for (const o of blocks) {
-        if (o === b || (held && o === held.b) || xo(b, o) <= 2 || o.y < bottom - 3) continue;
-        if (o.y < land - 0.5) { land = o.y; sup = [o]; } else if (Math.abs(o.y - land) <= 0.5) sup.push(o);
-      }
-      b.vy += G * dt; let ny = b.y + b.vy * dt;
-      if (ny + b.h >= land) {
-        if (b.vy > 500) { A.play('drop'); }
-        ny = land - b.h; b.vy = 0; b.rest = true;
-        // too far over the edge? start sliding off
-        if (sup.length) {
-          const L = Math.min(...sup.map((o) => Math.max(o.x, b.x))), R = Math.max(...sup.map((o) => Math.min(o.x + o.w, b.x + b.w))), cx = b.x + b.w / 2;
-          if (cx < L - 1) b.vx = Math.min(b.vx, -U * 2.2); else if (cx > R + 1) b.vx = Math.max(b.vx, U * 2.2); else b.vx *= 0.6;
-        } else b.vx *= 0.6;
-      } else b.rest = false;
-      b.y = ny;
-      if (Math.abs(b.vx) > 1) {
-        let nx = Math.max(0, Math.min(W - b.w, b.x + b.vx * dt));
-        const t = { x: nx, y: b.y, w: b.w, h: b.h - 2 };
-        if (blocks.some((o) => o !== b && (!held || o !== held.b) && overlap(t, o))) { b.vx = 0; nx = b.x; }
-        b.x = nx; b.tip = Math.sign(b.vx);
-      } else b.tip = 0;
-      // visual tilt while tipping over / falling
-      const want = b.rest ? 0 : b.tip * 0.6; b.rot += (want - b.rot) * Math.min(1, dt * 10);
-    }
+  function steerHeld(dt) {
+    if (!held) return; const b = held.b;
+    // keep it above the grass and inside the screen
+    const hw = (b.maxX - b.minX) / 2, hh = (b.maxY - b.minY) / 2;
+    const tx = Math.max(hw, Math.min(W - hw, held.tx)), ty = Math.min(ground - hh, held.ty), k = Math.min(1, dt * 25);
+    b.x += (tx - b.x) * k; b.y += (ty - b.y) * k;
+    // turn it gently back to lying flat while you hold it, so it is easy to stack
+    const q = b.k === 'tri' ? TAU : Math.PI / 2, target = Math.round(b.a / q) * q;
+    if (!b.r) b.a += (target - b.a) * Math.min(1, dt * 8);
+    b.vx = b.vy = b.w = 0; updateWorld(b);
   }
 
-  /* ---------- knock it over with a ball ---------- */
+  /* ---------- knock it over with a real (heavy) ball ---------- */
   function kick() {
-    if (ball || !blocks.length) { A.play('boing'); return; }
-    const r = U * 1.1; ball = { x: -r, y: ground - r, r, vx: Math.max(W, 500) * 0.9, a: 0 };
-    A.play('boing');
+    if (ball || !blockCount()) { A.play('boing'); return; }
+    wakeAll();
+    ball = makeBody('ball', 0, 0, { kick: true, scale: 1.8, density: 6, e: 0.45, mu: 0.5, noWalls: true, c: '#fff' });
+    // come in from the side with the most room, so the tower has space to fall over
+    const blocks = bodies.filter((b) => !b.kick), tx = blocks.reduce((s, b) => s + b.x, 0) / blocks.length, dir = tx > W / 2 ? -1 : 1;
+    ball.x = dir > 0 ? -ball.r : W + ball.r; ball.y = ground - ball.r - 1; ball.vx = dir * Math.max(W, 420) * 1.2; ball.born = performance.now();
+    // kick it in an arc, aimed at the middle of the tower (a ball along the grass would only nudge the bottom block)
+    const top = Math.min(...blocks.map((b) => b.minY)), ty = ground - (ground - top) * 0.55, t = Math.max(0.15, (tx - ball.x) / ball.vx);
+    ball.vy = Math.max(-30 * U, (ty - ball.y - GRAV * U * t * t / 2) / t); ball.w = ball.vx / ball.r;
+    updateWorld(ball); bodies.push(ball); A.play('boing');
   }
-  function stepBall(dt) {
-    ball.x += ball.vx * dt; ball.a += ball.vx * dt / ball.r;
-    for (let i = blocks.length - 1; i >= 0; i--) {
-      const b = blocks[i], nx = Math.max(b.x, Math.min(ball.x, b.x + b.w)), ny = Math.max(b.y, Math.min(ball.y, b.y + b.h));
-      if (Math.hypot(ball.x - nx, ball.y - ny) < ball.r) {
-        blocks.splice(i, 1);
-        debris.push({ ...b, vx: ball.vx * (0.4 + Math.random() * 0.5), vy: -(300 + Math.random() * 600), spin: (Math.random() - 0.3) * 12, life: 2.2 });
-        const t = A.now(); A.noise(t, 0.1, 0.5, 'lowpass', 600 + Math.random() * 600); A.osc('triangle', 300 + Math.random() * 200, 120, t, 0.12, 0.3);
-      }
-    }
-    if (ball.x - ball.r > W) {
-      ball = null; A.play('win'); A.confetti(); A.say('Boem! Alles is om!');
-    }
+  function checkBall() {
+    if (!ball) return;
+    const gone = ball.x - ball.r > W + 20 || ball.x + ball.r < -80 || performance.now() - ball.born > 7000;
+    if (!gone) return;
+    bodies.splice(bodies.indexOf(ball), 1); ball = null; wakeAll();
+    A.play('win'); A.confetti(); A.say('Boem! Alles is om!');
+  }
+
+  /* ---------- puffs (reset / removed blocks) ---------- */
+  function puff(b, life = 0.8) {
+    if (!b) return;
+    debris.push({ ...b, vx: (Math.random() - 0.5) * 300, vy: -300 - Math.random() * 300, spin: (Math.random() - 0.5) * 8, life, max: life });
   }
   function stepDebris(dt) {
-    debris.forEach((d) => {
-      d.vy += G * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot += d.spin * dt; d.life -= dt;
-      if (d.y + d.h > ground) { d.y = ground - d.h; d.vy *= -0.4; d.vx *= 0.7; d.spin *= 0.6; }
-    });
-    debris = debris.filter((d) => d.life > 0 && d.x < W + 200);
+    debris.forEach((d) => { d.vy += GRAV * U * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.a += d.spin * dt; d.life -= dt; });
+    debris = debris.filter((d) => d.life > 0);
   }
 
   /* ---------- drawing ---------- */
   function shade(hex, k) { const n = parseInt(hex.slice(1), 16), f = (v) => Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
-  function drawBlock(b, alpha = 1) {
-    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.rotate(b.rot || 0);
-    const w = b.w, h = b.h; ctx.fillStyle = b.c; ctx.strokeStyle = shade(b.c, 0.7); ctx.lineWidth = 3;
+  function drawBody(b, alpha = 1) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(b.x, b.y); ctx.rotate(b.a);
+    if (b.kick) {
+      ctx.font = `${b.r * 2}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('⚽', 0, b.r * 0.08);
+      ctx.restore(); return;
+    }
+    ctx.fillStyle = b.c; ctx.strokeStyle = shade(b.c, 0.7); ctx.lineWidth = 3; ctx.lineJoin = 'round';
     ctx.beginPath();
-    if (b.k === 'tri') { ctx.moveTo(-w / 2, h / 2); ctx.lineTo(0, -h / 2); ctx.lineTo(w / 2, h / 2); ctx.closePath(); }
-    else if (b.k === 'ball') ctx.arc(0, 0, w / 2 - 1, 0, TAU);
-    else if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, 8); else ctx.rect(-w / 2, -h / 2, w, h);
+    if (b.r) ctx.arc(0, 0, b.r, 0, TAU);
+    else if (b.bw && ctx.roundRect) ctx.roundRect(-b.bw / 2, -b.bh / 2, b.bw, b.bh, Math.min(8, b.bh / 3));
+    else { b.lv.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); }
     ctx.fill(); ctx.stroke();
-    if (b.k !== 'tri') { ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.arc(-w / 2 + Math.min(w, h) * 0.28, -h / 2 + Math.min(w, h) * 0.28, Math.min(w, h) * 0.1, 0, TAU); ctx.fill(); }
+    // shine dot (turns with the block, so you can see it rotate)
+    const s = b.r ? b.r * 2 : Math.min(b.bw || U, b.bh || U);
+    const sx = b.r ? -b.r * 0.4 : b.bw ? -b.bw / 2 + s * 0.28 : 0, sy = b.r ? -b.r * 0.4 : b.bh ? -b.bh / 2 + s * 0.28 : 0;
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.arc(sx, sy, s * 0.1, 0, TAU); ctx.fill();
     ctx.restore();
   }
   let last = performance.now();
   function frame(t) {
-    const dt = Math.min(1 / 30, (t - last) / 1000); last = t;
-    for (let i = 0; i < 2; i++) step(dt / 2);
-    if (ball) stepBall(dt); stepDebris(dt);
+    const dt = Math.min(1 / 30, Math.max(0.001, (t - last) / 1000)); last = t;
+    steerHeld(dt);
+    for (let i = 0; i < SUB; i++) step(dt / SUB);
+    checkBall(); stepDebris(dt);
+    // anything that somehow left the world comes back from the sky
+    bodies.forEach((b) => { if (!b.kick && (b.y > H + 200 || b.x < -200 || b.x > W + 200)) { b.x = W / 2; b.y = -U; b.vx = b.vy = b.w = 0; wake(b); updateWorld(b); } });
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#6bbf4a'; ctx.fillRect(0, ground, W, H - ground); ctx.fillStyle = '#4e9e34'; ctx.fillRect(0, ground, W, 5);
-    blocks.forEach((b) => { if (!held || b !== held.b) drawBlock(b); });
-    debris.forEach((d) => drawBlock(d, Math.min(1, d.life)));
-    if (held) { const b = held.b; ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 10; drawBlock(b); ctx.restore(); }
-    if (ball) {
-      ctx.save(); ctx.translate(ball.x, ball.y); ctx.rotate(ball.a);
-      ctx.font = `${ball.r * 2}px "Apple Color Emoji","Segoe UI Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('⚽', 0, ball.r * 0.08);
-      ctx.restore();
-    }
+    bodies.forEach((b) => { if (!held || b !== held.b) drawBody(b); });
+    debris.forEach((d) => drawBody(d, Math.min(1, d.life / d.max * 1.5)));
+    if (held) { ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 10; drawBody(held.b); ctx.restore(); }
     requestAnimationFrame(frame);
   }
 
   document.getElementById('kick').addEventListener('click', kick);
   document.getElementById('reset').addEventListener('click', () => {
-    if (!blocks.length) { A.play('tap'); return; }
-    A.play('pop'); blocks.forEach((b) => debris.push({ ...b, vx: (Math.random() - 0.5) * 300, vy: -300 - Math.random() * 300, spin: (Math.random() - 0.5) * 8, life: 0.8 })); blocks = [];
+    if (!bodies.length) { A.play('tap'); return; }
+    A.play('pop'); bodies.forEach((b) => puff(b)); bodies = []; ball = null; held = null;
   });
+  if (/[?&]debug/.test(location.search)) { // for automated checks only
+    window.__blocks = () => bodies;
+    window.__add = (k, x, y) => { const b = makeBody(k, x, y); bodies.push(b); return b; };
+    window.__geo = () => ({ W, H, U, ground });
+    window.__run = (sec) => { for (let i = 0; i < sec * 60; i++) for (let k = 0; k < SUB; k++) step(1 / 60 / SUB); };
+    window.__clear = () => { bodies = []; memo = new Map(); ball = null; };
+  }
   resize(); addEventListener('resize', resize); requestAnimationFrame(frame);
-  A.start({ emoji: '🧱', title: 'Blokken bouwen', hint: 'Sleep blokken omhoog en bouw een hoge toren. Gooi hem om met de bal ⚽!' });
+  A.start({ emoji: '🧱', title: 'Blokken bouwen', hint: 'Bouw een toren, maar pas op: scheve torens vallen om! Gooi hem om met de bal ⚽.' });
 })();
 </script>
 </body>
