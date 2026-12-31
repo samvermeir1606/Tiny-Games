@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Ballonnenfeest</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2b1f5c">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<link rel="stylesheet" href="../shared.css">
+<style>
+  #app .topbar { gap: 8px; } #app .topbar h1 { min-width: 0; font-size: clamp(13px, 4.4vw, 20px); overflow: hidden; text-overflow: ellipsis; }
+  .stage { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; overflow: hidden; }
+  #main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  #strip { display: flex; gap: 8px; }
+  #strip:empty { display: none; }
+  .pl { flex: 1; min-width: 0; border-radius: 16px; padding: 4px; background: rgba(255,255,255,.14); text-align: center; opacity: .65; border: 3px solid transparent; }
+  .pl.on { opacity: 1; background: rgba(255,255,255,.3); border-color: #ffd23f; }
+  .pl > i { font-style: normal; font-size: 26px; line-height: 1.15; display: block; }
+  .pl span { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+  .pl u { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); }
+  .pl u.f { background: var(--c); }
+  #board { flex: 1; min-height: 0; border-radius: 26px; background: linear-gradient(#7fd0ff, #d6f3ff 72%, #8bd46a 72.5%, #6fc04f); box-shadow: inset 0 -8px 0 rgba(0,0,0,.12), 0 5px 0 rgba(0,0,0,.25); overflow: hidden; }
+  #board svg { width: 100%; height: 100%; display: block; }
+  #board.swap svg { animation: swap .4s ease-out; }
+  @keyframes swap { from { transform: translateX(60%); opacity: 0; } }
+  #board.fly svg { animation: up 2.6s ease-in forwards; }
+  @keyframes up { 15% { transform: translateY(3%); } to { transform: translateY(-115%); } }
+  .bal { animation: sway 3.2s ease-in-out infinite; }
+  .bal:nth-child(2n) { animation-delay: -1.1s; } .bal:nth-child(3n) { animation-delay: -2.1s; }
+  @keyframes sway { 50% { transform: translateY(-4px); } }
+  .bal.want ellipse { animation: want .6s infinite alternate; }
+  @keyframes want { to { stroke: #ffd23f; stroke-width: 9; } }
+  .bal.nope { animation: shake .35s; }
+  html.ar-calm .bal { animation: none; }
+  #panel { display: flex; flex-direction: column; gap: 8px; }
+  #msg { font-size: 21px; font-weight: 900; text-align: center; min-height: 32px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #ctl { display: flex; align-items: center; justify-content: center; gap: 18px; }
+  #die { flex: 0 0 auto; width: 100px; height: 100px; border-radius: 24px; background: #fff; color: #4a2a7a; font-size: 50px; line-height: 1; padding: 0; display: grid; place-items: center; box-shadow: inset 0 -8px 0 rgba(0,0,0,.13), 0 6px 0 rgba(0,0,0,.28); }
+  #die b { width: 66px; height: 66px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; font-weight: 400; background: var(--c, transparent); box-shadow: inset 0 0 0 3px rgba(0,0,0,.16); }
+  #die.ready { animation: ready .7s infinite alternate ease-in-out; }
+  @keyframes ready { to { scale: 1.09; box-shadow: inset 0 -8px 0 rgba(0,0,0,.13), 0 6px 0 rgba(0,0,0,.28), 0 0 0 7px #ffd23f; } }
+  #die.roll { animation: roll .3s infinite linear; }
+  @keyframes roll { 25% { rotate: 14deg; translate: 0 -10px; } 75% { rotate: -14deg; } }
+  #tray { display: grid; gap: 6px 10px; grid-template-columns: repeat(3, auto); padding: 10px 12px; border-radius: 24px; background: rgba(255,255,255,.18); transition: scale .2s; }
+  #tray.off { scale: .9; } /* not faded: the colours must stay true */
+  .dot { width: var(--s, 54px); height: calc(var(--s, 54px) * 1.3); padding: 0; background: none; touch-action: none; }
+  .dot svg { width: 100%; height: 100%; display: block; overflow: visible; filter: drop-shadow(0 3px 2px rgba(0,0,0,.3)); pointer-events: none; }
+  html.ar-big .dot { --s: 62px; }
+  .dot.hint { animation: hint .45s infinite alternate; }
+  @keyframes hint { to { scale: 1.22; } }
+  .dot.ghost { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; margin: 0; }
+  .dot.ghost.back { transition: transform .25s ease-out; }
+  .who { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: min(340px, 86vw); margin: 0 auto; }
+  .who button { border-radius: 22px; padding: 14px 6px; background: #fff; color: var(--ink); font-weight: 900; font-size: 18px; box-shadow: inset 0 -6px 0 rgba(0,0,0,.12), 0 5px 0 rgba(0,0,0,.28); }
+  .who i { display: block; font-style: normal; font-size: 32px; line-height: 1.3; white-space: nowrap; letter-spacing: -4px; }
+  @media (orientation: landscape) {
+    .stage { flex-direction: row; }
+    #panel { flex: 0 0 min(42%, 340px); justify-content: center; gap: 16px; }
+  }
+  @media (max-height: 540px) and (orientation: landscape) {
+    #die { width: 82px; height: 82px; } #die b { width: 54px; height: 54px; }
+    .dot { --s: 46px; } #ctl { gap: 12px; } #tray { padding: 8px; gap: 8px; }
+    .who { grid-template-columns: repeat(4, 1fr); width: min(620px, 94vw); }
+  }
+</style>
+</head>
+<body>
+<div id="app"><div class="stage" id="stage">
+  <div id="main"><div id="strip"></div><div id="board"></div></div>
+  <div id="panel">
+    <div id="msg" aria-live="polite"></div>
+    <div id="ctl"><button id="die" aria-label="Gooi de dobbelsteen"></button><div id="tray"></div></div>
+  </div>
+</div></div>
+<script src="../shared.js"></script>
+<script>
+(() => {
+  const A = Arcade, $ = (id) => document.getElementById(id);
+  A.header('Ballonnenfeest', { extra: '<button class="ib" id="who" aria-label="Aantal spelers">👫</button>' });
+  const COLORS = [
+    { n: 'rood', e: '🍓', c: '#ff3b3b' }, { n: 'blauw', e: '💧', c: '#2d7dff' }, { n: 'geel', e: '🍌', c: '#ffd21f' },
+    { n: 'groen', e: '🐸', c: '#2fae4a' }, { n: 'oranje', e: '🍊', c: '#ff8a1f' }, { n: 'wit', e: '☁️', c: '#ffffff' },
+  ];
+  const FRIENDS = [['🐻', 'Beer'], ['🐱', 'Poes'], ['🐘', 'Olifant'], ['🐥', 'Kuiken']];
+  // everyone's board has one balloon of every colour; centres in a 320×360 picture
+  const SPOTS = [[60, 72], [160, 54], [260, 72], [60, 182], [160, 164], [260, 182]], R = 41, RY = R * 1.16;
+  // a balloon around (x, y); an empty one is only a pale, dashed spot in its own colour
+  function balloon(c, x, y, full, face) {
+    const line = c.n === 'wit' ? '#b9b3d6' : 'rgba(0,0,0,.18)', hx = x - R * 0.5, hy = y - RY * 0.55, h = R * 0.55;
+    if (!full) return `${c.n === 'wit' ? '' : `<ellipse cx="${x}" cy="${y}" rx="${R - 2}" ry="${RY - 2}" fill="#fff"/>`}<ellipse cx="${x}" cy="${y}" rx="${R - 2}" ry="${RY - 2}" fill="${c.c}" fill-opacity=".38" stroke="${c.c}" stroke-width="5" stroke-dasharray="11 7"/>${mark(c, x, y, h * 1.2)}`;
+    return `<path d="M${x - 8} ${y + RY + 8} L${x} ${y + RY - 4} L${x + 8} ${y + RY + 8} Z" fill="${c.c}" stroke="${line}" stroke-width="2" stroke-linejoin="round"/>
+      <ellipse cx="${x}" cy="${y}" rx="${R}" ry="${RY}" fill="${c.c}" stroke="${line}" stroke-width="2.5"/><ellipse cx="${hx}" cy="${hy}" rx="5" ry="9" fill="${c.n === 'wit' ? '#dcd8ee' : '#fff'}" opacity=".7" transform="rotate(35 ${hx} ${hy})"/>
+      ${face ? `<g fill="none" stroke="#33225c" stroke-width="3.5" stroke-linecap="round"><path d="M${x - h * 0.5} ${y - 4} v.1 M${x + h * 0.5} ${y - 4} v.1" stroke-width="6"/><path d="M${x - h * 0.55} ${y + 8} Q${x} ${y + 22} ${x + h * 0.55} ${y + 8}"/></g>` : mark(c, x, y, h * 1.2)}`;
+  }
+  // colour-blind mode: a picture on every balloon and spot
+  const mark = (c, x, y, size) => (A.prefs.cb ? `<text x="${x}" y="${y}" font-size="${size}" text-anchor="middle" dominant-baseline="central">${c.e}</text>` : '');
+  const strip = $('strip'), board = $('board'), msg = $('msg'), die = $('die'), tray = $('tray');
+  let count = 1, players = [], pile = [], cur = 0, starter = -1, state = 'idle', face = null, wrongs = 0, game = 0, drag = null;
+
+  // timers belong to one game: starting a new game silently drops the old ones
+  const later = (f, ms) => { const g = game; setTimeout(() => { if (g === game) f(); }, ms); };
+  const tell = (text, spoken) => { msg.textContent = text; if (spoken !== null) A.say(spoken || text); };
+
+  function newGame() {
+    game++; cancelDrag();
+    players = FRIENDS.slice(0, count).map(([e, n]) => ({ e, n, b: A.shuffle(COLORS).map((c) => ({ c, full: false })) }));
+    starter = (starter + 1) % count; cur = starter;
+    tray.innerHTML = ''; pile = A.shuffle(COLORS); // shuffled, so she looks at the colour and not at the place
+    pile.forEach((c) => {
+      const d = document.createElement('button'); d.className = 'dot'; d.innerHTML = `<svg viewBox="-44 -51 88 114">${balloon(c, 0, 0, true)}</svg>`; d.setAttribute('aria-label', c.n);
+      d.addEventListener('pointerdown', (e) => grab(e, c, d)); tray.appendChild(d);
+    });
+    turn(true);
+  }
+
+  /* ---------- drawing ---------- */
+  function drawStrip() {
+    strip.innerHTML = count < 2 ? '' : players.map((p, i) => `<div class="pl${i === cur ? ' on' : ''}"><i>${p.e}</i><span>${p.b.map((b) => `<u class="${b.full ? 'f' : ''}" style="--c:${b.c.c}"></u>`).join('')}</span></div>`).join('');
+  }
+  function drawBoard() {
+    board.className = ''; // otherwise a redraw replays the slide-in
+    const p = players[cur];
+    const strings = SPOTS.map(([x, y]) => `<path d="M${x} ${y + RY + 5} Q${x} ${(y + 300) / 2 + 40} 160 304" fill="none" stroke="#fff" stroke-width="2.5"/>`).join('');
+    const bal = p.b.map((b, i) => `<g class="bal" data-i="${i}">${balloon(b.c, ...SPOTS[i], b.full, true)}</g>`).join('');
+    board.innerHTML = `<svg viewBox="0 0 320 360">${strings}<g>${bal}</g><text x="160" y="318" font-size="68" text-anchor="middle" dominant-baseline="central">${p.e}</text></svg>`;
+  }
+  function drawDie() {
+    die.className = state === 'roll' ? 'ready' : '';
+    if (!face) { die.innerHTML = '🎲'; return; }
+    die.innerHTML = `<b style="--c:${face.c}">${A.prefs.cb ? face.e : ''}</b>`;
+  }
+  function draw() { drawStrip(); drawBoard(); drawDie(); tray.classList.toggle('off', state !== 'place'); }
+
+  /* ---------- turns ---------- */
+  function turn(slide) {
+    state = 'roll'; face = null; wrongs = 0; clearHints(); draw();
+    if (slide) { void board.offsetWidth; board.className = 'swap'; }
+    if (count > 1) tell(`${players[cur].e} ${players[cur].n} mag gooien!`, `${players[cur].n} mag gooien!`);
+    else tell('Gooi de dobbelsteen!', slide ? undefined : null);
+  }
+  function next() { cur = (cur + 1) % count; turn(count > 1); }
+
+  die.addEventListener('click', () => {
+    if (state !== 'roll') return;
+    state = 'rolling'; die.className = 'roll'; msg.textContent = '…';
+    const result = A.rand(COLORS); let n = 0;
+    const tick = () => {
+      if (n++ < 9) { face = A.rand(COLORS); drawDie(); die.className = 'roll'; A.play('step', n); later(tick, 95); return; }
+      face = result; settle();
+    };
+    tick();
+  });
+
+  function settle() {
+    if (players[cur].b.some((b) => b.full && b.c === face)) {
+      state = 'wait'; draw(); A.play('drop');
+      tell(count > 1 ? `${cap(face.n)} heb je al! Geef maar door.` : `${cap(face.n)} heb je al! Gooi nog eens.`);
+      later(next, count > 1 ? 2200 : 1500);
+    } else { state = 'place'; draw(); A.play('ding'); ask(); }
+  }
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+  const ask = () => tell(`${cap(face.n)}! Zoek de ballon.`, `${cap(face.n)}! Zoek de ballon met de kleur ${face.n}.`);
+
+  /* ---------- dragging ---------- */
+  const el = (i) => board.querySelector(`.bal[data-i="${i}"]`);
+  function holeAt(i) { const r = el(i).querySelector('ellipse').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; }
+  function clearHints() { document.querySelectorAll('.hint, .want').forEach((x) => x.classList.remove('hint', 'want')); }
+
+  function grab(e, c, d) {
+    if (drag) return; e.preventDefault(); A.wake();
+    if (state === 'roll') { A.play('tap'); tell('Gooi eerst de dobbelsteen! 🎲', 'Gooi eerst de dobbelsteen!'); return; }
+    if (state !== 'place') return;
+    const r = d.getBoundingClientRect(), g = d.cloneNode(true);
+    g.className = 'dot ghost'; g.style.setProperty('--s', r.width + 'px'); document.body.appendChild(g);
+    drag = { c, g, id: e.pointerId, s: r.width, home: [r.x + r.width / 2, r.y + r.height / 2], from: [e.clientX, e.clientY] };
+    move(e.clientX, e.clientY); A.play('flip');
+  }
+  function move(x, y) { drag.x = x; drag.y = y; drag.g.style.transform = `translate(${x - drag.s / 2}px,${y - drag.s * 0.65}px) scale(1.15)`; }
+  function cancelDrag() { if (drag) { drag.g.remove(); drag = null; } }
+  function sendBack() {
+    const { g, s, home } = drag; drag = null; g.classList.add('back');
+    g.style.transform = `translate(${home[0] - s / 2}px,${home[1] - s * 0.65}px)`; setTimeout(() => g.remove(), 260);
+  }
+  addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) move(e.clientX, e.clientY); });
+  addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) sendBack(); });
+  addEventListener('pointerup', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    move(e.clientX, e.clientY);
+    const { c, x, y, from } = drag, b = players[cur].b;
+    if (Math.hypot(x - from[0], y - from[1]) < 12) { A.say(c.n); sendBack(); return; } // just a tap: say the colour's name
+    const R = board.getBoundingClientRect();
+    if (x < R.left || x > R.right || y < R.top || y > R.bottom) { sendBack(); return; }
+    if (c !== face) { sendBack(); wrong(`Dat is ${c.n}. Zoek ${face.n}!`); return; }
+    const near = b.map((q, i) => { const [hx, hy, w] = holeAt(i); return { i, q, d: Math.hypot(hx - x, hy - y) / w }; }).sort((m, n) => m.d - n.d);
+    if (near[0].d < 0.9 && near[0].q.c === c) { cancelDrag(); put(near[0].i); return; }
+    sendBack();
+    if (near[0].d < 0.9) { const t = el(near[0].i); t.classList.add('nope'); setTimeout(() => t.classList.remove('nope'), 400); wrong(`Waar is de plek voor ${c.n}?`, b.findIndex((q) => q.c === c)); }
+  });
+  function wrong(text, i) {
+    A.play('wrong'); tell(text); wrongs++;
+    if (wrongs < 2) return; // second mistake: show where to look
+    if (i != null) el(i).classList.add('want');
+    else tray.children[pile.indexOf(face)].classList.add('hint');
+  }
+  function put(i) {
+    const p = players[cur], b = p.b[i]; b.full = true; state = 'wait'; clearHints(); draw();
+    const [x, y] = holeAt(i); A.burst(x, y, ['⭐', '✨', '💖'], 7); A.play('match');
+    if (p.b.every((q) => q.full)) { tell('Alle ballonnen zijn vol! 🎈', null); later(win, 700); return; }
+    tell(`Goed zo! ${cap(b.c.n)}! 🎉`, `Goed zo! ${cap(b.c.n)}!`); later(next, 1500);
+  }
+  function win() {
+    const p = players[cur]; A.play('win'); A.confetti(); board.className = 'fly';
+    const text = count > 1 ? `${p.n} heeft alle ballonnen!` : 'Alle ballonnen zijn vol!';
+    tell(text + ' 🎈', text + ' Daar gaan we, de lucht in!');
+    later(() => {
+      const o = overlay(`<div class="big">${p.e}🎈</div><h1>${count > 1 ? p.n + ' wint!' : 'Hoera!'}</h1><p>${text}</p><button class="btn">Nog een keer!</button>`);
+      o.querySelector('.btn').addEventListener('click', () => { A.play('tap'); o.remove(); newGame(); });
+    }, 2700);
+  }
+
+  /* ---------- who is playing ---------- */
+  function overlay(html) {
+    const o = document.createElement('div'); o.className = 'overlay soft'; o.innerHTML = `<div>${html}</div>`; document.body.appendChild(o); return o;
+  }
+  function pickPlayers(canClose) {
+    const names = ['Alleen', 'Met 2', 'Met 3', 'Met 4'];
+    const o = overlay(`<h1>Wie speelt mee?</h1><p>Samen? Geef het toestel door na je beurt.</p><div class="who">${names.map((n, i) => `<button data-n="${i + 1}"><i>${FRIENDS.slice(0, i + 1).map((f) => f[0]).join('')}</i>${n}</button>`).join('')}</div>`);
+    if (canClose) {
+      const x = document.createElement('button'); x.className = 'ib homebtn'; x.textContent = '✖'; x.setAttribute('aria-label', 'Terug');
+      x.addEventListener('click', () => { A.play('tap'); o.remove(); }); o.appendChild(x);
+    }
+    o.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => { A.play('tap'); count = +b.dataset.n; starter = -1; o.remove(); newGame(); }));
+  }
+  $('who').addEventListener('click', () => { A.play('tap'); pickPlayers(true); });
+
+  A.start({ emoji: '🎈', title: 'Ballonnenfeest', hint: 'Gooi een kleur en zoek de ballon die erbij hoort!' }, () => pickPlayers(false));
+})();
+</script>
+</body>
+</html>

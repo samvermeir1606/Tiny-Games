@@ -91,6 +91,7 @@
     voice: ['🎤', 'Gekke stemmen', 'Neem je stem op', '#22c7e8', '#5b3df5'],
     sparkle: ['🎆', 'Vuurwerk & zand', 'Veeg en kijk', '#5b3df5', '#ff4fb8'],
     colors: ['🌈', 'Kleuren', 'Tik op de kleur', '#ff4fb8', '#ffd21f'],
+    balloons: ['🎈', 'Ballonnenfeest', 'Alleen of samen', '#4d8bff', '#ff5d73'],
     animals: ['🐮', 'Dierengeluiden', 'Wie zegt boe?', '#6bd66b', '#2fbf4f'],
     shapes: ['🔺', 'Vormen & sorteren', 'Waar hoort het?', '#ffd21f', '#ff9a3c'],
     patterns: ['🍎', 'Patronen', 'Wat komt erna?', '#2fbf4f', '#ffd21f'],
@@ -113,13 +114,13 @@
   };
   const CATS = [
     { id: 'make', t: '🎨 Maken', h: 'Maak iets', g: ['band', 'artist', 'stickers', 'piano', 'dressup', 'blocks', 'train', 'voice', 'sparkle'] },
-    { id: 'learn', t: '🧠 Leren', h: 'Leren', g: ['colors', 'animals', 'shapes', 'patterns', 'dots', 'puzzle', 'memory', 'spotdiff'] },
+    { id: 'learn', t: '🧠 Leren', h: 'Leren', g: ['colors', 'balloons', 'animals', 'shapes', 'patterns', 'dots', 'puzzle', 'memory', 'spotdiff'] },
     { id: 'play', t: '🎮 Spelen', h: 'Spelen', g: ['bubbles', 'maze', 'whack', 'simon', 'driving', 'fishing', 'hideseek', 'feed', 'garden', 'pet'] },
     { id: 'two', t: '👫 Samen', h: "Met z'n tweeën of tegen de computer", g: ['tictactoe', 'connect4'] },
   ];
   // "Stille plek" (quiet place, e.g. a restaurant): only games that are calm and still work with the sound off.
   // Left out: games that are about making or hearing sound (band, piano, voice, animals, colours) and hectic ones (whack, driving).
-  const QUIET = ['artist', 'stickers', 'dressup', 'blocks', 'train', 'sparkle', 'shapes', 'patterns', 'dots', 'puzzle', 'memory', 'spotdiff',
+  const QUIET = ['artist', 'stickers', 'dressup', 'blocks', 'train', 'sparkle', 'balloons', 'shapes', 'patterns', 'dots', 'puzzle', 'memory', 'spotdiff',
     'bubbles', 'maze', 'simon', 'fishing', 'hideseek', 'feed', 'garden', 'pet', 'tictactoe', 'connect4'];
   const ok = (k) => G[k] && (!A.prefs.quiet || QUIET.includes(k));
   const keyOf = (path) => (path.match(/games\/([\w-]+)\.html/) || [])[1];

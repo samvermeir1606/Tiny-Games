@@ -5,7 +5,7 @@ Eén kleine app met een menu vol eenvoudige spelletjes voor kinderen. Geen build
 Het menu heeft tabbladen (Alles, Favorieten, Maken, Leren, Spelen, Samen), een rij *Laatst gespeeld* en een 🎲-knop die een willekeurig spel kiest. Houd een tegel lang ingedrukt om er een ⭐ favoriet van te maken.
 
 **Maken:** Tiny Band, Tiny Artist, Stickers, Piano, Aankleden, Blokken bouwen, Treintje, Gekke stemmen, Vuurwerk & zand
-**Leren:** Kleuren, Dierengeluiden, Vormen & sorteren, Patronen, Verbind de stippen, Puzzel, Memory, Zoek de verschillen
+**Leren:** Kleuren, Ballonnenfeest (alleen of met 2 tot 4 spelers), Dierengeluiden, Vormen & sorteren, Patronen, Verbind de stippen, Puzzel, Memory, Zoek de verschillen
 **Spelen:** Bellen knallen, Doolhof, Mollen meppen, Doe mij na, Autorijden, Vissen, Verstoppertje, Dieren voeren, Tuintje, Mijn huisdiertje
 **Samen:** Boter, kaas en eieren, Vier op een rij
 
